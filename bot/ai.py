@@ -129,6 +129,29 @@ class AIResult:
     error_kind: str | None = None   # the effective claude session id used (lets the caller --resume on later turns)
 
 
+def _stdout_failure(stdout: bytes) -> str:
+    """The CLI's own reason when it exits non-zero and stderr is empty.
+
+    In stream-json mode the CLI writes its `result` line to stdout; a caller that read only stderr
+    saw "claude exit code 1: " and nothing to act on (seen 2026-10-21 under the study gateway).
+    The last `result` line wins; otherwise the last non-JSON line, which is how plain errors come out.
+    """
+    plain = ""
+    for raw_line in reversed(stdout.splitlines()):
+        line = raw_line.decode("utf-8", errors="replace").strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            plain = plain or line
+            continue
+        if isinstance(obj, dict) and obj.get("type") == "result":
+            reason = obj.get("result") or obj.get("error") or obj.get("subtype") or ""
+            return str(reason)[:400]
+    return plain[:400]
+
+
 async def invoke(
     prompt: str,
     *,
@@ -197,7 +220,7 @@ async def invoke(
             return AIResult(text="", ok=False, error=f"communicate error: {e}")
 
     if proc.returncode != 0:
-        err_msg = stderr_bytes.decode("utf-8", errors="replace").strip()
+        err_msg = stderr_bytes.decode("utf-8", errors="replace").strip() or _stdout_failure(stdout_bytes)
         # Classify on the CLI's own message, not on the exit code: an unrecognized model also
         # exits 1 ("[claude-code:unrecognized_model]"), and treating that as a lost session
         # would spend a codebase reseed on a call that is going to fail again anyway.

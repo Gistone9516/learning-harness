@@ -201,6 +201,7 @@ async def invoke(prompt, *, system=None, model=None, effort: Effort = "low",
 - `session_id=None` -> one-shot (new session). Specified -> resume that session (multi-turn). Launch command (`claude -p stream-json`, `--session-id`/`--resume`, Windows) = ai-mode §1.
 - Token control (contract): short system prompt, effort low by default, max_tokens ceiling, no call when conditions are not met. Details = ai-mode §2.
 - `Effort` includes `"xhigh"` and `"max"`. Generation is the one call whose output is read for hours, so it takes the deepest setting; everything else stays at `"medium"`, because the measured floor for any call is ~5s regardless of effort and lowering it buys no speed.
+- `error` on a non-zero exit is `claude exit code <n>: <reason>`. The reason is stderr, or, when stderr is empty, the CLI's last `result` line on stdout (else its last plain line): in stream-json mode some failures reach stdout only, and the bare code gave the learner nothing to act on (seen 2026-10-21).
 - `error_kind` carries the one distinction a caller acts on: a resume whose session the CLI no longer holds. Classified on the CLI's own message, not the exit code -- an unrecognised model exits non-zero too, and treating that as a lost session spends a full context reload on a call that will fail again.
 
 ---

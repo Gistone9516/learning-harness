@@ -17,6 +17,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -41,6 +42,28 @@ class ExclusiveServer(http.server.ThreadingHTTPServer):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+
+
+#: GW-1: how long a starting gateway waits for the port while another holder lets go of it.
+BIND_WAIT_S = 30.0
+
+
+def bind_exclusive(addr, handler, wait_s: float = BIND_WAIT_S, step_s: float = 1.0) -> ExclusiveServer:
+    """GW-1: bind exclusively, retrying while the port is still held, for up to `wait_s`.
+
+    A restart (stop the task, start it again) brings the new gateway up while the old one is still
+    ending, so a single attempt failed with exit 3 and nothing came back: the task scheduler restarts
+    a task that failed to *start*, not one that ran and exited (measured 2026-10-21, LastTaskResult 3).
+    A second gateway that keeps running still fails, only `wait_s` later; the port is never shared.
+    """
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            return ExclusiveServer(addr, handler)
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(step_s)
 
 
 def set_password(path: Path) -> int:
@@ -88,9 +111,9 @@ def main() -> int:
         os.environ["PATH"] = os.pathsep.join([*cfg.extra_path, os.environ.get("PATH", "")])
     handler = app.make_handler(cfg, kit_dist, auth.Throttle())
     try:
-        httpd = ExclusiveServer(("127.0.0.1", cfg.port), handler)
+        httpd = bind_exclusive(("127.0.0.1", cfg.port), handler)
     except OSError as e:
-        logging.error("port %d is taken (%s); is another gateway running?", cfg.port, e)
+        logging.error("port %d is still taken after %.0f s (%s); is another gateway running?", cfg.port, BIND_WAIT_S, e)
         return 3
     supervisor = Supervisor(cfg.subjects, log_dir)
     if not args.no_children:

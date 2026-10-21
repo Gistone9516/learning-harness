@@ -345,7 +345,7 @@ def test_config_validation(tmp_path):
 # GW-1
 def test_gateway_binds_loopback_only():
     src = (TOOLS / "gateway" / "gateway.py").read_text(encoding="utf-8")
-    assert 'ExclusiveServer(("127.0.0.1", cfg.port)' in src
+    assert 'bind_exclusive(("127.0.0.1", cfg.port)' in src
 
 
 # hostfiles shared with serve_host (§4)
@@ -524,6 +524,27 @@ def test_second_bind_refused():
     try:
         with pytest.raises(OSError):
             gw_main.ExclusiveServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
+    finally:
+        first.server_close()
+
+
+# GW-1: a restart waits for the old gateway to let go of the port, and still never shares it
+def test_bind_waits_for_a_predecessor_to_let_go():
+    import gateway as gw_main
+    port = _free_port()
+    first = gw_main.ExclusiveServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
+    threading.Timer(0.5, first.server_close).start()
+    second = gw_main.bind_exclusive(("127.0.0.1", port), http.server.BaseHTTPRequestHandler, wait_s=5, step_s=0.1)
+    second.server_close()
+
+
+def test_bind_gives_up_when_the_holder_stays():
+    import gateway as gw_main
+    port = _free_port()
+    first = gw_main.ExclusiveServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
+    try:
+        with pytest.raises(OSError):
+            gw_main.bind_exclusive(("127.0.0.1", port), http.server.BaseHTTPRequestHandler, wait_s=0.3, step_s=0.1)
     finally:
         first.server_close()
 

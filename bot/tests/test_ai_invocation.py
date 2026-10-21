@@ -143,6 +143,17 @@ class FailingProc:
         return self.returncode
 
 
+class FailingProcStdout(FailingProc):
+    """A claude process that exits non-zero with nothing on stderr and its reason on stdout."""
+
+    def __init__(self, returncode, stdout):
+        super().__init__(returncode, "")
+        self._stdout = stdout
+
+    async def communicate(self, input=None):
+        return self._stdout.encode("utf-8"), b""
+
+
 class TimingOutProc(FailingProc):
     async def communicate(self, input=None):
         raise asyncio.TimeoutError()
@@ -183,6 +194,17 @@ def test_a_new_session_is_never_tagged_as_lost(spawns):
     result = asyncio.run(ai.invoke("PROMPT"))
     assert result.ok is False
     assert result.error_kind is None
+
+
+def test_an_empty_stderr_reports_the_reason_from_stdout(spawns):
+    # Seen 2026-10-21: "claude exit code 1: " and nothing else, so the learner had no reason to act on.
+    result_line = json.dumps({"type": "result", "is_error": True, "result": "Invalid API key - Please run /login"})
+    spawns(FailingProcStdout(1, '{"type":"system"}\n' + result_line + "\n"))
+    result = asyncio.run(ai.invoke("PROMPT"))
+    assert result.ok is False
+    assert result.error == "claude exit code 1: Invalid API key - Please run /login"
+    spawns(FailingProcStdout(1, "Error: something plain\n"))
+    assert asyncio.run(ai.invoke("PROMPT")).error == "claude exit code 1: Error: something plain"
 
 
 def test_a_timeout_is_never_tagged(spawns):
