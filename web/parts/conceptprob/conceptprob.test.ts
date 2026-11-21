@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   parseConcept,
   buildIndex,
+  conceptParams,
   gradeProblem,
   type GeneratedConcept,
   type ProblemDef,
@@ -269,5 +270,15 @@ describe("generateConcept shape (fake AiSession)", () => {
     };
     const parsed = parseConcept(fakeError.text);
     expect(parsed).toBeNull();
+  });
+});
+
+describe("conceptParams (CP-4)", () => {
+  it("passes scope through when the outline entry carries one", () => {
+    const seed: ConceptSeed = { concept_id: "2026-11-21-a", title: "TCP 포트", scope: "검색 서버 포트가 다른 앱과 겹쳐 바꿈" };
+    expect(conceptParams("net", seed)).toEqual({ area: "net", concept_id: "2026-11-21-a", title: "TCP 포트", scope: "검색 서버 포트가 다른 앱과 겹쳐 바꿈" });
+  });
+  it("leaves the key out when there is no scope, so existing subjects send the same prompt", () => {
+    expect(Object.keys(conceptParams("net", { concept_id: "x", title: "y" }))).toEqual(["area", "concept_id", "title"]);
   });
 });

@@ -67,6 +67,7 @@ export interface ConceptSeed {
   priority?: string;   // legacy: "high" => exam-likely
   tier?: number;       // importance rank 1|2|3|4 (1 = 반드시 아는 핵심); shown as a colored badge
   written?: boolean;   // 필기 전용(실기 미출제) => "필기" 배지로 표시(숫자 tier 대신)
+  scope?: string;      // 이 개념을 어떤 맥락에서 설명할지(예: 작업 세션에서 무엇을 왜 했는지). 있으면 생성 프롬프트에 그대로 넘긴다(CP-scope)
 }
 export interface IndexNode {
   area: AreaDef;
@@ -224,6 +225,11 @@ export const CONCEPT_CONTRACT = [
   '  short answer: {"card_id":"...","type":"func","grade_mode":"exact","front":{"prompt":"..."},"answer_spec":{"normalize":["nfkc","trim","collapse_space","lower"],"accepted":["variants"]},"explain":"..."}',
   "- card_id: lowercase letters, digits and hyphens, starting with the concept_id.",
 ].join("\n");
+
+// 개요의 한 항목에서 생성 입력을 만든다. scope가 있으면 그대로 넘긴다(CP-4). 없으면 키 자체를 넣지 않아 기존 과목의 프롬프트가 바뀌지 않는다
+export function conceptParams(areaKey: string, seed: ConceptSeed): { area: string; concept_id: string; title: string; scope?: string } {
+  return { area: areaKey, concept_id: seed.concept_id, title: seed.title, ...(seed.scope ? { scope: seed.scope } : {}) };
+}
 
 export async function generateConcept(session: AiSession, params: { area: string; concept_id: string; title: string; scope?: string }, author?: ConceptAuthor): Promise<{ concept: GeneratedConcept | null; response: AiResponse }> {
   const res = author
@@ -1228,7 +1234,7 @@ export function mountConceptprob(container: HTMLElement, props: ConceptprobProps
     if (!gen) return null;
     stage.innerHTML = "";
     stage.appendChild(el("div", "lh-cp-status", "개념 불러오는 중…"));
-    const { concept } = await generateConcept(gen, { area: area.key, concept_id: seed.concept_id, title: seed.title }, author);
+    const { concept } = await generateConcept(gen, conceptParams(area.key, seed), author);
     if (concept) {
       // The outline owns the ids; a model that renames the concept must not orphan its record.
       concept.concept_id = seed.concept_id;

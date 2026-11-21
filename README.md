@@ -272,6 +272,8 @@ to start without one and rejects every other header name.
   the generic host page `tools/webhost/` with the subject's `content/` and `host/local.config.js`. The new
   `notebook` part asks the AI anything, keeps every thread (resumable), captures terms into a dictionary,
   reviews them with Leitner, and edits the curriculum outline that `conceptprob` reads from a state doc.
+  An outline entry may carry `scope` (CP-4, 2026-11-21), the context the reading should start from; Claude Code work
+  sessions file topics this way through `~/.claude/scripts/learn-topic.py`.
   `conceptprob` gained optional instance hooks (labels, an author prompt with a kit-owned response contract,
   persisted live concepts, per-problem explanations, a problem style for `/problems`, a hand-off of selected
   text to the notebook); with none passed it behaves as before. `bot/ai.py` now starts the CLI with
