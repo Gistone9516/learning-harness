@@ -67,7 +67,8 @@ export function createStore(): Store {
       return true;
     },
     beginConnection() {
-      set({ ...snap, rev: 0 });
+      // 서버가 조용했으면 첫 state 프레임의 rev가 0이다. 기준을 0으로 두면 그 프레임이 버려진다(SV-8a).
+      set({ ...snap, rev: -1 });
     },
     setVm(v, detail) {
       if (!snap.state) return;

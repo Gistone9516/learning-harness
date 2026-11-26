@@ -147,7 +147,8 @@ describe("WB-8 이의 모드와 더보기 메뉴", () => {
   });
 
   it("WB-8 메뉴: hint_rung이 3이면 힌트 항목이 없다", () => {
-    expect(menuItems(judged({ hint_rung: 3 })).map((i) => i.id)).toEqual(["dispute", "reset_vm"]);
+    // CO-4a 정답 공개 뒤에는 이의도 없다
+    expect(menuItems(judged({ hint_rung: 3 })).map((i) => i.id)).toEqual(["reset_vm"]);
   });
 
   it("WB-8 메뉴: 판정이 없으면 이의 항목이 없다", () => {

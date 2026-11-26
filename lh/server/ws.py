@@ -67,11 +67,16 @@ async def _on_message(sub: SubjectRuntime, obj: dict[str, Any]) -> None:
 
 async def ws_handler(request: web.Request) -> web.StreamResponse:
     ctx = request.app[CTX_KEY]
-    sub = lookup(ctx, request.match_info["id"])
     ws = web.WebSocketResponse(heartbeat=30.0)
     await ws.prepare(request)
     if not await _authenticate(ws, request.app[TOKEN_KEY], ctx.settings.ws_auth_timeout_s):
         await ws.close(code=1008, message=b"auth")
+        return ws
+    # 인증한 뒤에 과목을 찾는다. 먼저 찾으면 토큰 없이도 과목 id가 있는지 알아낼 수 있다 (SV-1).
+    try:
+        sub = lookup(ctx, request.match_info["id"])
+    except Exception:
+        await ws.close(code=4404, message=b"subject")
         return ws
     client = Client(ws)
     sub.clients.add(client)

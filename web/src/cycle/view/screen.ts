@@ -63,7 +63,12 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     getToken: deps.getToken,
     timers,
     handlers: {
-      onOpen: () => store.beginConnection(),
+      onOpen: () => {
+        store.beginConnection();
+        // 서버가 최근 출력을 다시 보내므로 비우고 받는다(SV-7). 연결 전 resize는 버려졌으니 크기를 다시 알린다.
+        term.reset();
+        term.fit();
+      },
       onDown: () => store.pushNote(S.socketDown),
       onMessage: (m) => {
         switch (m.t) {

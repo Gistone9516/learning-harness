@@ -56,7 +56,7 @@ export interface SheetModel {
 }
 
 export const canDispute = (s: CycleState): boolean =>
-  isVerdictPhase(s.phase) && s.last_verdict !== null && !s.disputed;
+  isVerdictPhase(s.phase) && s.last_verdict !== null && !s.disputed && s.hint_rung !== 3; // CO-4a
 
 /** 힌트 사다리를 쓸 수 있는가: 실행 단계와 판정 단계에서 hint_rung가 3 미만 */
 export const canHint = (s: CycleState): boolean =>

@@ -49,6 +49,7 @@ export function mountTerminal(host: HTMLElement, opts: TerminalOptions): Termina
       fit.fit();
       onResize?.(term.cols, term.rows);
     },
+    reset: () => term.reset(),
     focus: () => term.focus(),
     dispose: () => term.dispose(),
   };

@@ -71,7 +71,7 @@ def test_VM_14_step_sequence_and_commands(tmp_path: Path):
     assert not any(s is VmState.RESET_FAILED for s, _ in e.events)
     # lab.setup 스크립트 본문이 root 권한 비대화 채널로 넘어갔다
     cmd, user, stdin = e.transport.calls[-1]
-    assert (cmd, user, stdin) == ("sudo -n bash -s", "probe", "echo setup\n")
+    assert (cmd, user, stdin) == ("sudo -n bash -s 2>&1", "probe", "echo setup\n")
     assert e.hooks == ["before", "after"]
 
 
@@ -192,7 +192,7 @@ def test_VM_13_check_exit_zero_passes(tmp_path: Path):
     e = Env(tmp_path, handler=lambda c, u, s: (0, "all good\n"))
     r = run(e.lab.check())
     assert (r.ok, r.reason) == (True, "")
-    assert e.transport.calls[0] == ("sudo -n bash -s", "probe", "echo final-check\n")
+    assert e.transport.calls[0] == ("sudo -n bash -s 2>&1", "probe", "echo final-check\n")
 
 
 def test_VM_13_check_failure_reason_is_last_non_empty_line_cut_to_120(tmp_path: Path):

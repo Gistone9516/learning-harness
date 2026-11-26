@@ -304,6 +304,12 @@ class VmConnection:
             self._session = session
             self.capture.reset()
             if self._had_session:
+                # 이전 세션의 화면을 버린다. 남겨 두면 옛 프롬프트 뒤에 새 프롬프트가 같은 줄로 이어 붙는다.
+                # 열려 있는 화면에는 터미널 초기화 신호(ESC c)를 보내 같은 상태로 맞춘다.
+                self._recent = ""
+                for ls in self._listeners:
+                    if ls.on_output:
+                        ls.on_output("\x1bc")
                 self._emit_note(NOTE_SESSION_RESTARTED)
             self._had_session = True
             self.report(VmState.READY)

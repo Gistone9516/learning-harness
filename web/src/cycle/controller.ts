@@ -90,7 +90,9 @@ export function createController(deps: ControllerDeps): Controller {
     if (res.ok) {
       store.applyState(res.value, res.rev ?? 0);
       // 기본 문구로 끝난 응답은 받아들여진 행동이 아니므로 입력을 지우지 않는다(IF-24, WB-14)
-      if (res.value.seq > st.seq && res.value.fallback === null) consumeInput();
+      // 힌트와 정답 공개는 설명을 대신하지 않으므로 쓰던 설명을 남긴다(WB-15)
+      const consumes = action === "submit" || action === "dispute" || action === "next";
+      if (consumes && res.value.seq > st.seq && res.value.fallback === null) consumeInput();
       emit();
       return;
     }

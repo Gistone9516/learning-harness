@@ -11,6 +11,8 @@ export interface TerminalPort {
   insert(text: string): void;
   /** 컨테이너 크기에 맞추고 resize를 알린다(WB-4) */
   fit(): void;
+  /** 화면을 비운다. 다시 붙을 때 서버가 최근 출력을 다시 보내므로 겹치지 않게 먼저 비운다(SV-7) */
+  reset(): void;
   focus(): void;
   dispose(): void;
 }

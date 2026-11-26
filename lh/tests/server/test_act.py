@@ -377,7 +377,7 @@ def test_entering_final_run_resets_vm_with_final_setup(tmp_path: Path) -> None:
             await wait_until(
                 lambda: sum(1 for c in runner.calls if "revertToSnapshot" in c) > before, what="final reset"
             )
-            assert any(c[0] == "sudo -n bash -s" for c in h.transports["subj"].calls)
+            assert any(c[0] == "sudo -n bash -s 2>&1" for c in h.transports["subj"].calls)
             assert h.ai.calls == []  # 모든 영역이 끝나면 AI 없이 최종 과제로 간다
 
     run(body())

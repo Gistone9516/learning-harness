@@ -285,7 +285,9 @@ class Engine:
                 else:
                     assert sub.vm is not None
                     event = Event(action=EVENT_AI, text=text, check=await sub.vm.lab.check())
-                ctx = self._step_ctx(sub, cards, self.clock())
+                # CO-0a 두 번째 호출은 첫 호출과 같은 판단 재료(카드, vm_ready)를 써야 같은 계획이 나온다.
+                # AI를 기다리는 사이 VM이 붙으면 계획이 워밍업으로 바뀌어 E_PHASE가 나기 때문이다. 시각만 새로 잰다.
+                ctx = replace(ctx, now=self.clock())
                 result = _checked(step(state, event, ctx))
             except BaseException:
                 sub.busy = False

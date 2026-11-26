@@ -15,7 +15,8 @@ from .consts import CHECK_REASON_CHARS, SCRIPT_TIMEOUT_S
 from .ports import Transport, TransportError
 
 # root 권한으로 표준 입력의 스크립트를 실행한다. probe 계정은 이 일에 필요한 sudo만 갖는다.
-_RUN_AS_ROOT = "sudo -n bash -s"
+# 검사 스크립트가 실패 이유를 stderr로 써도 reason에 담기도록 합친다 (VM-13).
+_RUN_AS_ROOT = "sudo -n bash -s 2>&1"
 
 
 class LabError(Exception):
