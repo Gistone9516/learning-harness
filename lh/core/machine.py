@@ -1,0 +1,462 @@
+"""사이클 상태 머신 (core.md 2절, CO-1..CO-7). 입출력 없는 순수 함수다.
+
+step은 두 번 불린다. 학습자 행동이 오면 허용 여부를 보고, AI나 검사가 필요하면
+need_ai나 need_check를 돌려준다. 이때 record는 없고 seq도 올리지 않는다.
+server가 결과를 action "ai" 이벤트로 다시 넣으면 그때 행동이 받아들여진다.
+두 번째 호출에도 state는 첫 호출에 넘긴 원래 상태다.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import timedelta
+from typing import Any, Callable, Mapping, Optional
+
+from . import select as sel
+from .types import (
+    EVENT_AI,
+    EVENT_SYSTEM,
+    HINT_LAST_HINT,
+    HINT_NONE,
+    HINT_REVEALED,
+    JUDGED_PHASES,
+    RUN_PHASES,
+    SCHEMA,
+    Action,
+    AiMeta,
+    AiRole,
+    AreaStatus,
+    Card,
+    Challenge,
+    CheckResult,
+    CycleState,
+    Event,
+    Phase,
+    StepCtx,
+    StepResult,
+    SubjectConfig,
+    TurnRecord,
+    Verdict,
+    VerdictReply,
+    VmState,
+    combo_key,
+    parse_ts,
+    unit_key,
+)
+
+E_PHASE = "E_PHASE"
+E_NO_RUN = "E_NO_RUN"
+E_BAD_INPUT = "E_BAD_INPUT"
+
+# 정답 공개 뒤 실행 단계에서 넘어가면 가는 판정 단계 (CO-5)
+_RUN_TO_JUDGED = {
+    Phase.WARMUP_RUN: Phase.WARMUP_RESULT,
+    Phase.UNIT_RUN: Phase.UNIT_EXPLAIN,
+    Phase.COMBO_RUN: Phase.COMBO_EXPLAIN,
+}
+# 실행 단계에서 판정을 받으면 가는 판정 단계 (2.2 전환표)
+_SUBMIT_TO_JUDGED = _RUN_TO_JUDGED
+_EXPLAIN_PHASES = (Phase.UNIT_EXPLAIN, Phase.COMBO_EXPLAIN, Phase.WHY_ANSWER)
+
+
+# ---------------------------------------------------------------- 시작 상태, 영역
+
+
+def _areas(cfg: SubjectConfig, cards: tuple[Card, ...]) -> tuple[AreaStatus, ...]:
+    """영역 완료 여부는 저장하지 않고 카드에서 매번 계산한다."""
+    return tuple(AreaStatus(a.id, a.label, sel.area_done(cards, a.id, cfg)) for a in cfg.areas)
+
+
+def new_state(subject: str, cfg: SubjectConfig) -> CycleState:
+    """새 과목의 처음 상태 (idle)."""
+    return CycleState(
+        schema=SCHEMA,
+        subject=subject,
+        config_hash=cfg.config_hash,
+        seq=0,
+        phase=Phase.IDLE,
+        challenge=None,
+        prediction=None,
+        last_verdict=None,
+        notice=None,
+        hint_rung=HINT_NONE,
+        hint_text=None,
+        disputed=False,
+        runs=(),
+        areas=tuple(AreaStatus(a.id, a.label, False) for a in cfg.areas),
+        area_current=cfg.areas[0].id,
+        busy=False,
+        fallback=None,
+        vm=VmState.ABSENT,
+    )
+
+
+def _present(
+    state: CycleState, challenge: Optional[Challenge], phase: Phase, area_current: str
+) -> CycleState:
+    """CO-3 새 과제가 제시되면 과제별 값을 처음으로 되돌린다."""
+    return replace(
+        state,
+        phase=phase,
+        challenge=challenge,
+        area_current=area_current,
+        hint_rung=HINT_NONE,
+        hint_text=None,
+        disputed=False,
+        runs=(),
+        last_verdict=None,
+        notice=None,
+        prediction=None,
+    )
+
+
+# ---------------------------------------------------------------- 계획
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """한 행동이 어떤 AI나 검사를 필요로 하고, 결과가 오면 무엇이 되는지."""
+
+    error: Optional[str] = None
+    role: Optional[AiRole] = None
+    need_check: bool = False
+    # 첫 호출이 돌려줄 상태. AI 프롬프트가 새 영역을 봐야 할 때만 원래 상태와 다르다.
+    prompt_state: Optional[CycleState] = None
+    # (ai 결과, 검사 결과) -> 결과 상태와 판정 정보
+    apply: Optional[Callable[[Optional[Mapping[str, Any]], Optional[CheckResult]], "_Outcome"]] = None
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    state: CycleState
+    challenge: Optional[Challenge] = None  # 새로 제시한 과제. 없으면 이전 과제를 기록한다
+    verdict: Optional[VerdictReply] = None
+    verdict_before: Optional[VerdictReply] = None
+    check: Optional[CheckResult] = None
+
+
+def _err(code: str) -> _Plan:
+    return _Plan(error=code)
+
+
+def _verdict_of(result: Mapping[str, Any]) -> VerdictReply:
+    return VerdictReply(Verdict(result["verdict"]), result["note"])
+
+
+def _next_allowed(state: CycleState) -> bool:
+    """CO-4 넘어가기 조건."""
+    p = state.phase
+    revealed = state.hint_rung == HINT_REVEALED
+    if p is Phase.IDLE:
+        return True
+    if p in RUN_PHASES:
+        return revealed
+    if p is Phase.WARMUP_RESULT:
+        return state.last_verdict is not None or revealed
+    if p in _EXPLAIN_PHASES:
+        v = state.last_verdict
+        return (v is not None and v.verdict in (Verdict.CORRECT, Verdict.HOLD)) or revealed
+    return False
+
+
+def _next_area(cfg: SubjectConfig, cards: tuple[Card, ...], current: str) -> Optional[str]:
+    """현재 영역 뒤에서 시작해 한 바퀴 돌며 처음 만나는 미완료 영역. 없으면 None."""
+    ids = cfg.area_ids()
+    i = ids.index(current)
+    for aid in ids[i + 1 :] + ids[: i + 1]:
+        if not sel.area_done(cards, aid, cfg):
+            return aid
+    return None
+
+
+def _plan_unit(state: CycleState, area: str) -> _Plan:
+    """unit 역할로 다음 단위를 받아 unit_run으로 간다."""
+
+    def apply(result, _check):
+        ch = Challenge("unit", result["unit"], unit_key(result["unit"]), area)
+        return _Outcome(_present(state, ch, Phase.UNIT_RUN, area), challenge=ch)
+
+    return _Plan(role=AiRole.UNIT, prompt_state=replace(state, area_current=area), apply=apply)
+
+
+def _plan_start(state: CycleState, ctx: StepCtx) -> _Plan:
+    """idle에서 첫 과제를 정한다 (전환표 idle 두 행)."""
+    cards = ctx.cards.cards
+    cfg = ctx.cfg
+    last = sel.last_turn_ts(cards)
+    target = sel.warmup_target(cards, ctx.now, cfg)
+    if (
+        target is not None
+        and ctx.vm_ready
+        and last is not None
+        and parse_ts(ctx.now) - parse_ts(last) >= timedelta(hours=cfg.warmup_gap_hours)
+    ):
+        ch = Challenge("warmup", target.key, target.key, target.area)
+
+        def apply_warm(_r, _c):
+            return _Outcome(_present(state, ch, Phase.WARMUP_PREDICT, state.area_current), challenge=ch)
+
+        return _Plan(apply=apply_warm)
+    return _plan_unit(state, state.area_current)
+
+
+def _plan_next(state: CycleState, ctx: StepCtx) -> _Plan:
+    """next 행동의 허용 여부와 다음 과제 (CO-4, CO-5)."""
+    if not _next_allowed(state):
+        return _err(E_PHASE)
+    p, cfg, cards = state.phase, ctx.cfg, ctx.cards.cards
+    area = state.area_current
+
+    if p is Phase.IDLE:
+        return _plan_start(state, ctx)
+
+    if p in RUN_PHASES:
+        # 정답 공개 뒤. AI 없이 판정 단계로 간다. 새 과제가 아니므로 초기화하지 않는다.
+        def apply_skip(_r, _c):
+            return _Outcome(replace(state, phase=_RUN_TO_JUDGED[p]))
+
+        return _Plan(apply=apply_skip)
+
+    if p in (Phase.WARMUP_RESULT, Phase.UNIT_EXPLAIN):
+        if sel.combo_ready(cards, area, cfg):
+
+            def apply_goal(result, _c):
+                uses = tuple(result["uses"])
+                ch = Challenge("combo", result["goal"], combo_key(uses), area, uses)
+                return _Outcome(_present(state, ch, Phase.COMBO_RUN, area), challenge=ch)
+
+            return _Plan(role=AiRole.GOAL, apply=apply_goal)
+        return _plan_unit(state, area)
+
+    if p is Phase.COMBO_EXPLAIN:
+        combo = state.challenge.card_key if state.challenge else None
+        combo_uses = state.challenge.uses if state.challenge else ()
+
+        def apply_why(result, _c):
+            ch = Challenge("why", result["question"], combo, area, combo_uses)
+            return _Outcome(_present(state, ch, Phase.WHY_ANSWER, area), challenge=ch)
+
+        return _Plan(role=AiRole.WHY, apply=apply_why)
+
+    # why_answer
+    if not sel.area_done(cards, area, cfg):
+        return _plan_unit(state, area)
+    nxt = _next_area(cfg, cards, area)
+    if nxt is not None:
+        return _plan_unit(state, nxt)
+
+    def apply_final(_r, _c):
+        ch = Challenge("final", str(cfg.final_task.get("text", "")), None, area)
+        return _Outcome(_present(state, ch, Phase.FINAL_RUN, area), challenge=ch)
+
+    return _Plan(apply=apply_final)
+
+
+def _plan_submit(state: CycleState, text: Optional[str]) -> _Plan:
+    p = state.phase
+
+    if p is Phase.WARMUP_PREDICT:
+
+        def apply_pred(_r, _c):
+            return _Outcome(replace(state, phase=Phase.WARMUP_RUN, prediction=text))
+
+        return _Plan(apply=apply_pred)
+
+    if p in RUN_PHASES:
+        if not state.runs:
+            return _err(E_NO_RUN)
+
+        def apply_run(result, _c):
+            return _Outcome(
+                replace(
+                    state,
+                    phase=_SUBMIT_TO_JUDGED[p],
+                    last_verdict=_verdict_of(result),
+                    disputed=False,
+                ),
+                verdict=_verdict_of(result),
+            )
+
+        return _Plan(role=AiRole.VERDICT, apply=apply_run)
+
+    if p in _EXPLAIN_PHASES:
+        v = state.last_verdict
+        if v is not None and v.verdict is Verdict.CORRECT:
+            return _err(E_PHASE)
+
+        def apply_explain(result, _c):
+            return _Outcome(
+                replace(state, last_verdict=_verdict_of(result), disputed=False),
+                verdict=_verdict_of(result),
+            )
+
+        return _Plan(role=AiRole.VERDICT, apply=apply_explain)
+
+    if p is Phase.FINAL_RUN:
+
+        def apply_final(_r, check):
+            if check is None:
+                raise ValueError("check missing")
+            if check.ok:
+                return _Outcome(
+                    replace(state, phase=Phase.TRACK_DONE, challenge=None, notice=None), check=check
+                )
+            return _Outcome(replace(state, notice=check.reason), check=check)
+
+        return _Plan(need_check=True, apply=apply_final)
+
+    return _err(E_PHASE)
+
+
+def _plan_dispute(state: CycleState) -> _Plan:
+    if state.phase not in JUDGED_PHASES or state.last_verdict is None or state.disputed:
+        return _err(E_PHASE)
+
+    def apply(result, _c):
+        new = _verdict_of(result)
+        return _Outcome(
+            replace(state, last_verdict=new, disputed=True),
+            verdict=new,
+            verdict_before=state.last_verdict,
+        )
+
+    return _Plan(role=AiRole.VERDICT, apply=apply)
+
+
+def _plan_hint(state: CycleState) -> _Plan:
+    if (state.phase not in RUN_PHASES and state.phase not in JUDGED_PHASES) or not (
+        state.hint_rung < HINT_LAST_HINT
+    ):
+        return _err(E_PHASE)
+
+    def apply(result, _c):
+        return _Outcome(replace(state, hint_rung=state.hint_rung + 1, hint_text=result["hint"]))
+
+    return _Plan(role=AiRole.HINT, apply=apply)
+
+
+def _plan_reveal(state: CycleState) -> _Plan:
+    if (state.phase not in RUN_PHASES and state.phase not in JUDGED_PHASES) or (
+        state.hint_rung != HINT_LAST_HINT
+    ):
+        return _err(E_PHASE)
+
+    def apply(result, _c):
+        return _Outcome(replace(state, hint_rung=HINT_REVEALED, hint_text=result["answer"]))
+
+    return _Plan(role=AiRole.REVEAL, apply=apply)
+
+
+def _decide(state: CycleState, action: str, text: Optional[str], ctx: StepCtx) -> _Plan:
+    """행동 하나를 계획으로 바꾼다. 허용과 AI 필요 여부는 모두 여기서만 정한다."""
+    if state.phase is Phase.TRACK_DONE:
+        return _err(E_PHASE)
+    if action == EVENT_SYSTEM:
+        return _plan_start(state, ctx) if state.phase is Phase.IDLE else _err(E_PHASE)
+    if action == Action.NEXT.value:
+        return _plan_next(state, ctx)
+    if action == Action.SUBMIT.value:
+        return _plan_submit(state, text)
+    if action == Action.DISPUTE.value:
+        return _plan_dispute(state)
+    if action == Action.HINT.value:
+        return _plan_hint(state)
+    if action == Action.REVEAL_CONFIRM.value:
+        return _plan_reveal(state)
+    # reset_vm은 server가 step 전에 처리한다. 그 밖의 값도 허용하지 않는다.
+    return _err(E_PHASE)
+
+
+# ---------------------------------------------------------------- step
+
+
+def step(state: CycleState, event: Event, ctx: StepCtx) -> StepResult:
+    if event.action == EVENT_AI:
+        return _step_result(state, event, ctx)
+    plan = _decide(state, event.action, event.text, ctx)
+    if plan.error:
+        return StepResult(state=state, error=plan.error)
+    if plan.role is not None:
+        return StepResult(state=plan.prompt_state or state, need_ai=plan.role)
+    if plan.need_check:
+        return StepResult(state=state, need_check=True)
+    return _accept(state, event.action, event.text, plan, None, None, ctx)
+
+
+def _step_result(state: CycleState, event: Event, ctx: StepCtx) -> StepResult:
+    """AI나 검사 결과가 돌아왔을 때. 원래 행동을 다시 판정해 같은 계획인지 확인한다."""
+    if event.check is not None:
+        origin = Action.SUBMIT.value
+    elif event.ai is not None:
+        origin = str(event.ai.get("origin", ""))
+    else:
+        return StepResult(state=state, error=E_PHASE)
+    plan = _decide(state, origin, event.text, ctx)
+    if plan.error:
+        return StepResult(state=state, error=plan.error)
+    if event.check is not None:
+        if not plan.need_check:
+            return StepResult(state=state, error=E_PHASE)
+    else:
+        if plan.role is None or event.ai.get("role") != plan.role.value:
+            return StepResult(state=state, error=E_PHASE)
+    try:
+        return _accept(
+            state, origin, event.text, plan, event.ai.get("result") if event.ai else None, event, ctx
+        )
+    except (KeyError, ValueError, TypeError):
+        return StepResult(state=state, error=E_BAD_INPUT)
+
+
+def _accept(
+    state: CycleState,
+    origin: str,
+    text: Optional[str],
+    plan: _Plan,
+    result: Optional[Mapping[str, Any]],
+    event: Optional[Event],
+    ctx: StepCtx,
+) -> StepResult:
+    """받아들여진 행동. seq를 올리고 fallback을 지우고 턴 기록을 만든다 (CO-5c)."""
+    assert plan.apply is not None
+    check = event.check if event is not None else None
+    out = plan.apply(result, check)
+    cards = ctx.cards.cards
+    new = replace(
+        out.state,
+        seq=state.seq + 1,
+        fallback=None,
+        busy=False,
+        areas=_areas(ctx.cfg, cards),
+    )
+    ai_meta: tuple[AiMeta, ...] = ()
+    if event is not None and event.ai is not None:
+        a = event.ai
+        ai_meta = (
+            AiMeta(
+                role=str(a.get("role")),
+                attempts=int(a.get("attempts", 1)),
+                ms=int(a.get("ms", 0)),
+                fallback=bool(a.get("fallback", False)),
+            ),
+        )
+    record = TurnRecord(
+        schema=SCHEMA,
+        seq=new.seq,
+        ts=ctx.now,
+        subject=state.subject,
+        phase_before=state.phase,
+        phase_after=new.phase,
+        action=origin,
+        challenge=out.challenge if out.challenge is not None else state.challenge,
+        learner_text=text,
+        runs=state.runs,
+        verdict=out.verdict,
+        verdict_before=out.verdict_before,
+        hint_rung=new.hint_rung,
+        hint_text=new.hint_text,
+        disputed=new.disputed,
+        prediction=new.prediction,
+        check=out.check,
+        ai=ai_meta,
+    )
+    return StepResult(state=new, record=record)

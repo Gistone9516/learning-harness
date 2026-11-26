@@ -1,0 +1,247 @@
+"""AI 응답 파싱과 형식 판정 (CO-8..CO-16). 순수 함수다.
+
+거부 사유는 한 줄짜리 영문 코드다. 이 줄이 다음 시도의 프롬프트 끝에 그대로 붙는다 (CO-17 9번).
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any, Optional, Union
+
+from .types import AiRole, SubjectConfig, Verdict, normalize_unit, unit_key
+
+OUTSIDE_TEXT_MAX = 40  # CO-8 JSON 바깥에 허용하는 공백 아닌 글자 수
+
+# 역할별 필수 키와 타입 (IF-14). "str", "list", "str_or_null" 세 가지만 쓴다.
+SCHEMAS: dict[AiRole, dict[str, str]] = {
+    AiRole.UNIT: {"unit": "str", "area": "str"},
+    AiRole.VERDICT: {"verdict": "str", "note": "str"},
+    AiRole.GOAL: {"goal": "str", "uses": "list"},
+    AiRole.WHY: {"question": "str"},
+    AiRole.HINT: {"hint": "str"},
+    AiRole.REVEAL: {"answer": "str"},
+    AiRole.CARD: {"gist": "str", "missing": "str_or_null"},
+}
+
+# 문자열 필드가 받는 길이 상한의 limits 키 (IF-20). 여기 없는 필드는 줄바꿈만 막는다.
+_LIMIT_KEY: dict[tuple[AiRole, str], str] = {
+    (AiRole.UNIT, "unit"): "unit_chars",
+    (AiRole.VERDICT, "note"): "note_chars",
+    (AiRole.GOAL, "goal"): "goal_chars",
+    (AiRole.GOAL, "uses"): "unit_chars",
+    (AiRole.WHY, "question"): "question_chars",
+    (AiRole.HINT, "hint"): "hint_chars",
+    (AiRole.REVEAL, "answer"): "answer_chars",
+    (AiRole.CARD, "gist"): "gist_chars",
+    (AiRole.CARD, "missing"): "missing_chars",
+}
+
+# 비어 있으면 쓸모가 없는 필드
+_NON_EMPTY = {
+    (AiRole.UNIT, "unit"),
+    (AiRole.GOAL, "goal"),
+    (AiRole.WHY, "question"),
+    (AiRole.HINT, "hint"),
+    (AiRole.REVEAL, "answer"),
+}
+
+
+@dataclass(frozen=True)
+class Ok:
+    data: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Reject:
+    reason: str
+
+
+@dataclass(frozen=True)
+class ValidateCtx:
+    cfg: SubjectConfig
+    area_current: str
+    # 이미 verified인 단위 키 (CO-11)
+    verified_keys: frozenset[str] = frozenset()
+    # CO-21의 allowed_keys
+    allowed_keys: tuple[str, ...] = ()
+    # 알려진 모든 단위 키. 허용 밖 단위의 첫 토큰을 찾는 데 쓴다 (CO-12)
+    known_unit_keys: tuple[str, ...] = ()
+    # CO-16 VM에 물은 결과. 묻지 않았으면 None
+    unit_exists: Optional[bool] = None
+
+
+Result = Union[Ok, Reject]
+
+
+def _extract_json(raw: str) -> tuple[Optional[str], int]:
+    """첫 {부터 짝이 맞는 }까지와 바깥 글자 수. 문자열 안의 괄호는 세지 않는다."""
+    start = raw.find("{")
+    if start < 0:
+        return None, 0
+    depth, in_str, esc = 0, False, False
+    for i in range(start, len(raw)):
+        ch = raw[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                outside = raw[:start] + raw[i + 1 :]
+                return raw[start : i + 1], len("".join(outside.split()))
+    return None, 0
+
+
+def _check_type(kind: str, v: Any) -> bool:
+    if kind == "str":
+        return isinstance(v, str)
+    if kind == "str_or_null":
+        return v is None or isinstance(v, str)
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+def _check_text(role: AiRole, key: str, text: str, cfg: SubjectConfig) -> Optional[str]:
+    """CO-10 한 문자열의 줄바꿈과 길이."""
+    if "\n" in text or "\r" in text:
+        return f"newline_in:{key}"
+    lim_key = _LIMIT_KEY.get((role, key))
+    if lim_key is not None:
+        limit = getattr(cfg.limits, lim_key)
+        if len(text) > limit:
+            return f"too_long:{key} (max {limit} chars)"
+    return None
+
+
+_DOLLAR = re.compile(r"(^|\s)\$ ")
+_HASH_LINE = re.compile(r"(?m)^\s*#")
+_CONNECTOR = re.compile(r"\|\||\||&&|;")
+
+
+def _first_tokens(keys: tuple[str, ...]) -> set[str]:
+    return {k.split()[0] for k in keys if k.split()}
+
+
+def _token_positions(text: str, tokens: set[str]) -> list[tuple[int, int, str]]:
+    found: list[tuple[int, int, str]] = []
+    for tok in tokens:
+        for m in re.finditer(r"(?<![\w-])" + re.escape(tok) + r"(?![\w-])", text):
+            found.append((m.start(), m.end(), tok))
+    found.sort()
+    return found
+
+
+def _check_sentence(text: str, ctx: ValidateCtx) -> Optional[str]:
+    """CO-12 goal, why, hint 문장."""
+    if "`" in text:
+        return "backtick_not_allowed"
+    if _DOLLAR.search(text):
+        return "shell_prompt_not_allowed"
+    if _HASH_LINE.search(text):
+        return "hash_line_not_allowed"
+
+    allowed_tokens = _first_tokens(ctx.allowed_keys)
+    known_tokens = _first_tokens(ctx.known_unit_keys) | allowed_tokens
+    foreign = known_tokens - allowed_tokens
+    hits = _token_positions(text, known_tokens)
+    for _s, _e, tok in hits:
+        if tok in foreign:
+            return f"foreign_unit_token:{tok}"
+    # 단위 첫 토큰 둘 이상이 연결 기호로 이어졌으면 조합 방법을 알려준 것이다.
+    for (_s1, e1, _t1), (s2, _e2, _t2) in zip(hits, hits[1:]):
+        if _CONNECTOR.search(text[e1:s2]):
+            return "chained_units_not_allowed"
+    return None
+
+
+def _check_unit(data: dict[str, Any], ctx: ValidateCtx) -> Optional[str]:
+    """CO-11, CO-15, CO-16."""
+    cfg = ctx.cfg
+    unit = data["unit"]
+    if not re.search(cfg.unit_rule.pattern, unit):
+        return "unit_pattern_mismatch"
+    if any(tok in cfg.unit_rule.deny_tokens for tok in unit.split()):
+        return "unit_deny_token"
+    area = data["area"]
+    if area not in cfg.area_ids():
+        return f"unknown_area:{area}"
+    if area != ctx.area_current:
+        return f"area_mismatch (current area is {ctx.area_current})"
+    if unit_key(unit) in ctx.verified_keys:
+        return "unit_already_verified"
+    if cfg.unit_rule.exists_check and ctx.unit_exists is False:
+        return "unit_not_found_on_vm"
+    return None
+
+
+def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
+    """AI 원문을 역할 규칙으로 판정한다. 통과하면 Ok(dict), 아니면 Reject(reason)."""
+    cfg = ctx.cfg
+    body, outside = _extract_json(raw)
+    if body is None:
+        return Reject("no_json_object")
+    if outside > OUTSIDE_TEXT_MAX:
+        return Reject(f"text_outside_json ({outside} chars, max {OUTSIDE_TEXT_MAX})")
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return Reject("invalid_json")
+    if not isinstance(data, dict):
+        return Reject("json_not_object")
+
+    # CO-9 필수 키, 타입, 남는 키
+    schema = SCHEMAS[role]
+    for key, kind in schema.items():
+        if key not in data:
+            return Reject(f"missing_key:{key}")
+        if not _check_type(kind, data[key]):
+            return Reject(f"wrong_type:{key}")
+    extra = sorted(set(data) - set(schema))
+    if extra:
+        return Reject(f"extra_key:{extra[0]}")
+
+    # CO-10 줄바꿈과 상한
+    for key in schema:
+        v = data[key]
+        items = v if isinstance(v, list) else [v]
+        for item in items:
+            if item is None:
+                continue
+            bad = _check_text(role, key, item, cfg)
+            if bad:
+                return Reject(bad)
+            if (role, key) in _NON_EMPTY and not item.strip():
+                return Reject(f"empty:{key}")
+
+    if role is AiRole.UNIT:
+        bad = _check_unit(data, ctx)
+        if bad:
+            return Reject(bad)
+    elif role in (AiRole.GOAL, AiRole.WHY, AiRole.HINT):
+        key = {AiRole.GOAL: "goal", AiRole.WHY: "question", AiRole.HINT: "hint"}[role]
+        bad = _check_sentence(data[key], ctx)
+        if bad:
+            return Reject(bad)
+        if role is AiRole.GOAL:
+            # CO-13
+            uses = [normalize_unit(u) for u in data["uses"]]
+            for u in uses:
+                if u not in ctx.allowed_keys:
+                    return Reject(f"uses_not_allowed:{u}")
+            if len(set(uses)) < 2:
+                return Reject("uses_needs_two_distinct")
+    elif role is AiRole.VERDICT:
+        # CO-14
+        if data["verdict"] not in {v.value for v in Verdict}:
+            return Reject(f"bad_verdict:{data['verdict']}")
+        if data["verdict"] != Verdict.CORRECT.value and not data["note"].strip():
+            return Reject("empty_note")
+    return Ok(data)

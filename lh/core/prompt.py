@@ -1,0 +1,159 @@
+"""역할별 프롬프트 조립 (CO-17, CO-18). 순수 함수다.
+
+앞부분(1~4번)은 과목 config와 키트 버전이 같으면 역할과 상관없이 바이트 단위로 같다.
+캐시가 맞으려면 이 부분에 역할이나 상태에 따라 달라지는 글자가 들어가면 안 된다.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+from .types import AiRole, CycleState, Phase, SubjectConfig, VerdictReply
+
+VARIABLE_MARK = "=== VARIABLE ==="
+
+_BASE_PATH = Path(__file__).with_name("prompts") / "base.txt"
+
+# 2번 출력 계약. 키 순서와 타입은 SoT IF-14와 같다.
+_CONTRACT = (
+    ("unit", '{"unit": str, "area": str}', "unit_chars"),
+    ("verdict", '{"verdict": "correct"|"partial"|"wrong"|"hold", "note": str}', "note_chars"),
+    ("goal", '{"goal": str, "uses": str[]}', "goal_chars"),
+    ("why", '{"question": str}', "question_chars"),
+    ("hint", '{"hint": str}', "hint_chars"),
+    ("reveal", '{"answer": str}', "answer_chars"),
+    ("card", '{"gist": str, "missing": str|null}', "gist_chars"),
+)
+
+_HOLD_RULE = (
+    "If neither the reference material nor the run output gives grounds to decide, "
+    'answer "hold".'
+)
+
+# 역할 지시 한 줄 (CO-17 8번). 과목 문구는 3번에 있고 여기에는 키트 공통 지시만 둔다.
+_INSTRUCTION: dict[str, str] = {
+    "unit": "Role unit: propose the next single executable unit for the current area.",
+    "verdict": (
+        "Role verdict: judge the learner's explanation against the run output and the "
+        "reference material. " + _HOLD_RULE
+    ),
+    "verdict_warmup": (
+        "Role verdict: this is a warm-up. Compare the learner's <prediction> with what "
+        "actually happened in <run> and judge the prediction. " + _HOLD_RULE
+    ),
+    "verdict_dispute": (
+        "Role verdict: the learner disputes the previous verdict in <dispute>. Judge again "
+        "from the same evidence. " + _HOLD_RULE
+    ),
+    "goal": (
+        "Role goal: state one outcome that needs several of the allowed keys together, "
+        "and list those keys in uses."
+    ),
+    "why": "Role why: ask one short question about why the combined units worked.",
+    "hint": "Role hint: give the next indirect hint for the current challenge.",
+    "reveal": "Role reveal: give the answer to the current challenge.",
+    "card": "Role card: summarize the learner's understanding as gist and list what is missing.",
+}
+
+
+@dataclass(frozen=True)
+class PromptCtx:
+    cfg: SubjectConfig
+    allowed_keys: tuple[str, ...] = ()
+    review_pick: Optional[str] = None
+    # ME-19 카드 검색 결과. memory가 만든 문자열이다.
+    card_results: str = ""
+    # 이번 과제의 판정 이력 (오래된 순)
+    verdict_history: tuple[VerdictReply, ...] = ()
+    learner_text: Optional[str] = None
+    reference: Optional[str] = None
+    dispute_text: Optional[str] = None
+    retry_reason: Optional[str] = None
+
+
+@lru_cache(maxsize=1)
+def _base_text() -> str:
+    return _BASE_PATH.read_text(encoding="utf-8").strip("\n")
+
+
+def build_prefix(cfg: SubjectConfig) -> str:
+    """1~4번과 구분선. 역할과 상태를 받지 않는다."""
+    contract = ["Output contract, one JSON object per role (max chars per string field):"]
+    for role, shape, limit in _CONTRACT:
+        contract.append(f"- {role}: {shape} (max {getattr(cfg.limits, limit)})")
+    contract.append(
+        f"- unit and uses items: max {cfg.limits.unit_chars}; missing: max {cfg.limits.missing_chars}"
+    )
+
+    subject = [f"Learner language: {cfg.language}", f"Persona: {cfg.persona}"]
+    for role in AiRole:
+        subject.append(f"Role wording {role.value}: {cfg.prompts.get(role.value, '')}")
+
+    areas = ["Areas, in order:"] + [f"- {a.id}: {a.label}" for a in cfg.areas]
+    areas.append(f"Final task: {cfg.final_task.get('text', '')}")
+
+    return "\n\n".join(
+        [_base_text(), "\n".join(contract), "\n".join(subject), "\n".join(areas), VARIABLE_MARK]
+    )
+
+
+def _state_summary(state: CycleState, ctx: PromptCtx) -> str:
+    ch = state.challenge
+    lines = [
+        f"Phase: {state.phase.value}",
+        f"Current area: {state.area_current}",
+        f"Challenge: {ch.kind + ': ' + ch.text if ch else 'none'}",
+        f"Hint rung: {state.hint_rung}",
+    ]
+    if ctx.verdict_history:
+        hist = "; ".join(f"{v.verdict.value}: {v.note}" for v in ctx.verdict_history)
+        lines.append(f"Verdict history for this challenge: {hist}")
+    else:
+        lines.append("Verdict history for this challenge: none")
+    lines.append("Allowed keys: " + (" | ".join(ctx.allowed_keys) if ctx.allowed_keys else "none"))
+    lines.append(f"Review pick: {ctx.review_pick if ctx.review_pick else 'none'}")
+    return "\n".join(lines)
+
+
+def _instruction(role: AiRole, state: CycleState, ctx: PromptCtx) -> str:
+    if role is AiRole.VERDICT:
+        if ctx.dispute_text is not None:
+            return _INSTRUCTION["verdict_dispute"]
+        if state.phase in (Phase.WARMUP_RUN, Phase.WARMUP_RESULT):
+            return _INSTRUCTION["verdict_warmup"]
+    return _INSTRUCTION[role.value]
+
+
+def _input(state: CycleState, ctx: PromptCtx) -> str:
+    parts: list[str] = []
+    if ctx.learner_text is not None:
+        parts.append(f"<learner>{ctx.learner_text}</learner>")
+    if state.runs:
+        body = "\n".join(f"$ {r.cmd}\n{r.output}" for r in state.runs)
+        parts.append(f"<run>\n{body}\n</run>")
+    if ctx.reference:
+        parts.append(f"<reference>\n{ctx.reference}\n</reference>")
+    if state.prediction is not None:
+        parts.append(f"<prediction>{state.prediction}</prediction>")
+    if ctx.dispute_text is not None:
+        parts.append(f"<dispute>{ctx.dispute_text}</dispute>")
+    return "\n".join(parts)
+
+
+def build(role: AiRole, state: CycleState, ctx: PromptCtx) -> str:
+    """CO-17 순서로 프롬프트를 이어 붙인다."""
+    sections = [build_prefix(ctx.cfg)]
+    sections.append(
+        f"Card search results:\n{ctx.card_results}" if ctx.card_results else "Card search results: none"
+    )
+    sections.append(_state_summary(state, ctx))
+    tail = [_instruction(role, state, ctx)]
+    inp = _input(state, ctx)
+    if inp:
+        tail.append(inp)
+    sections.append("\n".join(tail))
+    if ctx.retry_reason:
+        sections.append(f"Previous answer rejected: {ctx.retry_reason}")
+    return "\n\n".join(sections)

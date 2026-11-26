@@ -27,6 +27,8 @@ step(state: CycleState, event: Event, ctx: StepCtx) -> StepResult
 - `Event`는 `{ action: Action | "system" | "ai", text?: str, ai?: dict, check?: { ok: bool, reason: str } }`.
 - `StepCtx`는 `{ now: str, cfg: SubjectConfig, cards: CardView, vm_ready: bool }`. `CardView`는 memory가 넘기는 읽기 전용 카드 목록이다. 실행 기록은 `state.runs`에 이미 있다.
 - `StepResult`는 `{ state: CycleState, need_ai: AiRole | None, need_check: bool, record: TurnRecord | None, error: str | None }`. `need_ai`가 있으면 server가 AI를 호출해 결과를 `event.action = "ai"`로 다시 넣는다. `need_check`면 server가 최종 과제 검사(vm.md §6)를 돌려 `event.check`로 다시 넣는다.
+- **CO-0a 두 번 호출** (구현에서 확정, 2026-11-26): 학습자 행동이 오면 `step`은 허용 여부만 보고, AI나 검사가 필요하면 `need_ai`나 `need_check`를 돌려준다. 이때 `record`는 없고 `seq`도 그대로다. server는 결과를 `Event(action="ai", text=<원래 입력>, ai={role, result, origin, attempts, ms, fallback})`로 만들어 **처음과 같은 원래 상태**와 함께 다시 넣는다. 그때 행동이 받아들여지고 기록이 나온다. 첫 호출이 돌려준 상태(예: 영역 전환 뒤 `area_current`)는 프롬프트를 만드는 데만 쓰고 저장하지 않는다.
+- **CO-0b 마지막 턴 시각**: `idle`의 워밍업 조건에 쓰는 마지막 턴 시각은 저장하지 않고 카드들의 `last_seen` 최댓값으로 계산한다. 워밍업은 `idle`에서만 들어가므로, 과제 도중 오래 쉬었다 돌아오면 워밍업 없이 그 과제로 돌아간다.
 - **CO-1** `step`은 순수 함수다. 같은 입력이면 같은 출력이고, 입력 상태를 고치지 않는다.
 - **CO-2** 허용되지 않는 행동은 상태를 바꾸지 않고 `error = "E_PHASE"`를 돌려준다.
 - **CO-3** 새 과제가 제시되면 `hint_rung = 0`, `hint_text = null`, `disputed = false`, `runs = []`, `last_verdict = null`, `notice = null`, `prediction = null`로 초기화한다.
