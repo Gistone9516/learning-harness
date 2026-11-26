@@ -221,3 +221,12 @@ def test_CO_14c_look_must_not_restate_good():
     )
     assert isinstance(ok, Ok)
 
+
+def test_CO_14d_request_intent_skips_other_checks():
+    # 버려질 판정 칸이 비어 있거나 되풀이해도 다시 생성하지 않는다
+    for intent in ("hint", "giveup"):
+        raw = json.dumps({"intent": intent, "verdict": "partial", "good": "", "look": None, "terms": []})
+        assert isinstance(parse(AiRole.VERDICT, raw, ctx()), Ok)
+    raw = json.dumps({"intent": "explain", "verdict": "partial", "good": "", "look": None, "terms": []})
+    assert isinstance(parse(AiRole.VERDICT, raw, ctx()), Reject)
+

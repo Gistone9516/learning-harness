@@ -303,6 +303,11 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
     if extra:
         return Reject(f"extra_key:{extra[0]}")
 
+    # CO-14d 요청(hint, giveup)으로 분류된 판정은 server가 버리므로 나머지 칸은 검사하지 않는다.
+    # 버릴 칸 때문에 다시 생성하면 기다리는 시간과 사용량만 늘어난다.
+    if role is AiRole.VERDICT and data["intent"] in INTENTS and data["intent"] != "explain":
+        return Ok(data)
+
     # CO-10 줄바꿈과 상한
     for key in schema:
         if schema[key] == "sections":
