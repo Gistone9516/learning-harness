@@ -119,7 +119,7 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
     topLine.classList.toggle("cy-verdict", t.kind === "verdict");
     if (t.kind === "text") topLine.append(el("span", { class: "cy-top-text" }, t.text));
     if (t.kind === "verdict") {
-      // WB-9 세 줄: 판정 한 단어, 좋았던 점, 더 볼 곳(없으면 줄을 두지 않음), 보류 안내
+      // WB-9 세 줄: 판정 값, 좋았던 점, 더 볼 곳(없으면 줄을 두지 않음), 보류 안내
       topLine.append(
         el("div", { class: "cy-vrow cy-vhead" }, el("span", { class: `cy-vdot is-${t.verdict}` }), el("span", { class: "cy-vword" }, t.label)),
         labelRow(S.labelGood, t.good, t.terms, "good"),
