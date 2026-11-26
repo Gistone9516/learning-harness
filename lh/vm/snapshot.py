@@ -146,7 +146,10 @@ class Snapshotter:
 
             step = STEP_START
             self._notify(VmState.RESETTING, STEP_START)
-            await self._vmrun_step(STEP_START, "start", self._vmx, "nogui")
+            # 켜진 상태로 뜬 스냅숏은 되돌리면 켜진 채로 돌아온다. 그때 start를 부르면
+            # "The file is already in use"로 실패하므로 꺼져 있을 때만 켠다 (실제 VM 시험, 2026-11-26).
+            if not await self.is_running():
+                await self._vmrun_step(STEP_START, "start", self._vmx, "nogui")
 
             step = STEP_SSH_WAIT
             self._notify(VmState.RESETTING, STEP_SSH_WAIT)

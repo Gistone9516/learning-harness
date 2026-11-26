@@ -65,6 +65,7 @@ def test_VM_14_step_sequence_and_commands(tmp_path: Path):
     assert res.ok
     assert e.vmrun.calls == [
         ["/fake/vmrun", "-T", "ws", "revertToSnapshot", "/fake/lab.vmx", "clean"],
+        ["/fake/vmrun", "-T", "ws", "list"],
         ["/fake/vmrun", "-T", "ws", "start", "/fake/lab.vmx", "nogui"],
     ]
     assert [d for s, d in e.events if s is VmState.RESETTING] == ["revert", "start", "ssh_wait", "lab_setup"]
@@ -101,7 +102,7 @@ def test_VM_14_ssh_wait_gives_up_after_90_seconds(tmp_path: Path):
     assert sum(e.sleeps) == 90.0 and set(e.sleeps) == {2.0}
     assert e.events[-1] == (VmState.RESET_FAILED, "ssh_wait")
     assert e.hooks == ["before"]  # 실패하면 재연결을 풀지 않는다
-    assert all(len(c) == 6 for c in e.vmrun.calls)
+    assert all(len(c) == 6 for c in e.vmrun.calls if c[3] != "list")
 
 
 @pytest.mark.parametrize(
@@ -115,7 +116,7 @@ def test_VM_14_vmrun_failure_names_the_step_and_stops(tmp_path: Path, verb: str,
     assert (res.ok, res.step) == (False, step)
     assert "boom" in res.message
     assert e.events[-1] == (VmState.RESET_FAILED, step)
-    assert len(e.vmrun.calls) == (1 if step == "revert" else 2)
+    assert len(e.vmrun.calls) == (1 if step == "revert" else 3)
     assert e.transport.calls == []
 
 
@@ -151,7 +152,7 @@ def test_VM_14_second_reset_while_running_is_refused(tmp_path: Path):
 
     busy, first = run(go())
     assert (busy.ok, busy.step) == (False, "busy") and first.ok
-    assert len(e.vmrun.calls) == 2
+    assert [c[3] for c in e.vmrun.calls] == ["revertToSnapshot", "list", "start"]
 
 
 def test_VM_15_missing_vmrun_or_vmx_is_absent(tmp_path: Path):
@@ -247,3 +248,12 @@ def test_VM_12_lab_without_scripts_configured_is_a_noop(tmp_path: Path):
     run(lab.setup())
     run(lab.teardown())
     assert t.calls == []
+
+
+def test_VM_14_skips_start_when_snapshot_restores_a_running_vm(tmp_path: Path):
+    # 켜진 상태로 뜬 스냅숏은 되돌리면 켜진 채로 돌아온다. start를 부르면 "already in use"로 실패한다.
+    e = Env(tmp_path)
+    e.vmrun.results["list"] = (0, "Total running VMs: 1\n/fake/lab.vmx\n")
+    res = run(e.snap.reset())
+    assert res.ok
+    assert [c[3] for c in e.vmrun.calls] == ["revertToSnapshot", "list"]

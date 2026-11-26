@@ -35,6 +35,18 @@ def configure_logging(settings: Settings) -> None:
     )
 
 
+def is_elevated() -> bool:
+    """Windows 관리자 권한으로 도는가. 다른 운영체제에서는 거짓이다."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
 def main(argv: Optional[Sequence[str]] = None, env: Optional[Mapping[str, str]] = None) -> int:
     try:
         settings = Settings.from_env(env if env is not None else os.environ)
@@ -42,6 +54,10 @@ def main(argv: Optional[Sequence[str]] = None, env: Optional[Mapping[str, str]] 
         print(f"시작하지 않음: {e}", file=sys.stderr)
         return 2
     configure_logging(settings)
+    if is_elevated():
+        # VMware 화면이 일반 권한으로 VM을 쥐고 있으면 관리자 권한의 vmrun은 되돌리기와 켜기에서
+        # "The file is already in use"로 실패한다 (실제 VM 시험, 2026-11-26). 목록 조회만 된다.
+        log.warning("관리자 권한으로 실행 중. VMware 화면과 권한이 달라 VM 되돌리기가 실패할 수 있음. 일반 권한으로 실행할 것")
     try:
         app = build_app(settings)
     except NoSubjects as e:
