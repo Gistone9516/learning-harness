@@ -19,14 +19,14 @@ APP = <APP>
 | Spec | `specs/v6/` (`_인터페이스계약.md` wins on conflict) | `specs/*.md` |
 | Serves | cycle screen `/cycle.html` from `lh.server` | `/study` via `tools/gateway` (subjects in `F:\SUAN\claude\_study-gateway\gateway.json`) |
 
-The user does not use v5 and plans to move `/study` and `learn-topic.py` to v6 later (see `docs/인계_다음작업_@v1.md`). Until then, never delete or break v5 files: the gateway runs from them.
+The user does not use v5 and plans to move `/study` and `learn-topic.py` to v6 later (see `docs/인계_다음작업_@v2.md`). Until then, never delete or break v5 files: the gateway runs from them.
 
 ## Governance (hard rules)
 
 - **One code copy, subjects are data.** A subject folder holds `config/subject.json`, `lab/*.sh`, `.env` (VM key) and `_state/`. No code.
 - **Zero subject literals in kit code.** `lh/tests/test_subject_agnostic.py` (v6) and `bot/tests/test_subject_agnostic.py` (v5) fail on leakage. Subject wording, areas, unit rules, lab topology go in the subject config.
 - **Spec before code.** v6 behaviour rules carry IDs (IF-, CO-, ME-, VM-, SV-, WB-). Change the spec first, then code, then tests named after the rule.
-- **Information overload is the failure this kit exists to prevent.** Do not add explanations to AI output, UI or terminal (core rules 2, 11, 12 in `lh/core/prompts/base.txt`).
+- **Information overload is the failure this kit exists to prevent, and the AI is a guide.** Before the learner arrives, AI output only points the way (verdict paragraph, hint, term meaning on tap). Full explanation comes only as the destination explanation after the learner arrives, moves on or gives up, folded behind a summary (plan `docs/기획_v6_사이클_@v6.md` section 0, core rules 2, 3, 11 to 18 in `lh/core/prompts/base.txt`). Do not add explanations anywhere else.
 
 ## Running v6
 
