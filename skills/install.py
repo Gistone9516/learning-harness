@@ -57,9 +57,9 @@ def main():
         print(f"APP = {app_str}")
         print()
         print("Next steps:")
-        print(f"  1. Copy {app_root / '.env.example'} to .env.")
-        print("  2. Fill in the 4 required keys (DISCORD_BOT_TOKEN, GUILD_ID, CHANNEL_ID, ALLOWED_USER_ID) in .env.")
-        print(f"  3. Run python \"{app_root / 'bot' / 'main.py'}\" from the subject folder.")
+        print("  v6: create .venv, pip install -r requirements-v6.txt, npm install and npm run build in web/,")
+        print("      prepare the lab VM (lh/vm/provision/README.md), then run python -m lh.server")
+        print("      without admin rights. The skill text lists the LH_* variables.")
 
     except Exception as exc:
         print(f"Install failed: {exc}", file=sys.stderr)

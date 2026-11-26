@@ -7,9 +7,12 @@
  * to make material readable and the binary grade clear (correct = green, incorrect = red).
  *
  * Token names are stable so component rules in app.css (and the sheet/codeproj parts) keep working;
- * only the values change. Fonts load from a CDN so the dependency travels with the stylesheet.
+ * only the values change.
+ *
+ * 글꼴은 npm의 pretendard 패키지에서 가져와 빌드에 넣는다. 서버가 같은 출처로 내려주므로
+ * 외부 CDN에 기대지 않는다(v6 WB-22). 브라우저는 실제로 쓰는 굵기의 글꼴 파일만 받는다.
  */
-@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css");
+@import "pretendard/dist/web/static/pretendard-subset.css";
 
 :root {
   /* Cool paper ground and surfaces. */
