@@ -72,10 +72,10 @@ step(state: CycleState, event: Event, ctx: StepCtx) -> StepResult
 
 - **CO-4 넘어가기 조건** (`next`가 허용되는 경우)
   - `warmup_result`: 판정이 있으면 언제나.
-  - `unit_explain`, `combo_explain`, `why_answer`: 판정이 `correct` 또는 `hold`.
+  - `unit_explain`, `combo_explain`, `why_answer`: 판정이 `correct`, `hold`, `partial`(기획 @v5 0.1, 2026-11-26 개정. 부분이면 카드가 `partial`로 남아 복습으로 다시 나온다).
   - 실행 단계와 판정 단계: `hint_rung == 3`(정답 공개 뒤).
   - `idle`: 언제나.
-  - `partial`과 `wrong`은 넘어갈 수 없다. 다시 설명하거나 힌트 사다리를 쓴다(기획 §3-3).
+  - `wrong`은 넘어갈 수 없다. 다시 설명하거나 힌트 사다리를 쓴다.
 - **CO-4a 정답 공개 뒤에는 `next`만** (코드 대조에서 추가, 2026-11-26): `hint_rung == 3`이면 `submit`과 `dispute`는 `E_PHASE`다. 공개된 정답을 옮겨 적어 맞음을 받으면 실패로 남아야 할 카드가 검증됨이 되기 때문이다.
 - **CO-5 다음 과제**
   - `warmup_result`, `unit_explain`에서: 조합 조건(CO-6)이면 `goal` 역할과 `combo_run`, 아니면 `unit` 역할과 `unit_run`.
@@ -103,7 +103,9 @@ parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Ok(dict) | Reject(reason: str
 - **CO-11 unit**: 과목 `unit_rule`(§4)을 통과해야 한다. `area`는 config 영역 id 중 하나이며 `area_current`와 같아야 한다. 이미 `verified`인 단위 키와 같으면 거부한다.
 - **CO-12 goal, why, hint**: 백틱, `$ `로 시작하는 부분, 줄 맨 앞 `#`를 담으면 거부한다. 문장 안에 `ctx.allowed_keys`(CO-21) 밖 단위의 첫 토큰이 나오면 거부한다. 단위 첫 토큰 둘 이상이 `|`, `&&`, `;`로 이어져 있으면 조합 방법을 알려준 것으로 보고 거부한다.
 - **CO-13 goal.uses**: 모든 항목이 `ctx.allowed_keys` 안에 있어야 하고, 2개 이상이어야 한다.
-- **CO-14 verdict**: `verdict`는 IF-5 값 중 하나. `note`는 `verdict == correct`일 때 빈 문자열을 허용한다.
+- **CO-14 verdict**: `verdict`는 IF-5 값 중 하나. `good`은 비어 있지 않아야 한다. `look`은 `verdict == correct`일 때만 null을 허용한다. `good`과 `look`에는 CO-12의 백틱, `$ `, 줄 맨 앞 `#` 검사를 똑같이 한다.
+- **CO-14a terms**: `verdict.terms`와 `hint.terms`는 0~`terms_max`개, 항목마다 `term_chars` 이하이고 줄바꿈이 없다. 각 용어는 같은 응답의 `good`, `look`(또는 `hint`) 안에 글자 그대로 나와야 한다. 화면이 그 낱말에 누를 표시를 붙이기 때문이다.
+- **CO-14b term**: `meaning`은 비어 있지 않고 `meaning_chars` 이하. 현재 과제의 단위 문자열을 글자 그대로 담으면 거부한다(용어 뜻이 지금 단위의 답이 되지 않게).
 - 거부되면 server가 `ai.max_attempts`까지 재시도하고, 거부 이유를 다음 시도 프롬프트 끝에 한 줄로 붙인다(CO-17 9번).
 
 ## 4. 단위 규칙 (unit_rule)
@@ -132,10 +134,12 @@ build(role: AiRole, state: CycleState, ctx: PromptCtx) -> str
   4. 영역 목록과 최종 과제 문장
   5. 구분선 `=== VARIABLE ===`
   6. 카드 검색 결과 (ME-19)
-  7. 현재 상태 요약 (단계, 영역, 과제, 힌트 단계, 이번 과제의 판정 이력, `allowed_keys`, `review_pick`)
-  8. 이번 역할 지시 한 줄과 이번 입력 (`<learner>`, `<run>`, `<reference>`, `<prediction>`, `<dispute>` 태그)
+  7. 현재 상태 요약 (단계, 영역, 과제, 힌트 단계, 이번 과제의 판정 이력, `allowed_keys`, `review_pick`, 학습자가 뜻을 물어본 용어 목록 최근 20개. unit 역할은 이 목록이 길수록 쉬운 단위를 고른다)
+  8. 이번 역할 지시 한 줄과 이번 입력 (`<learner>`, `<run>`, `<reference>`, `<prediction>`, `<dispute>`, `<term>`, `<context>` 태그)
   9. 재시도라면 직전 거부 이유
 - **CO-18** verdict 역할 지시에는 "기준 자료와 실행 출력 어느 쪽에서도 근거를 찾지 못하면 `hold`"를 넣는다. 워밍업 verdict는 `<prediction>`과 `<run>`을 비교하는 지시를 쓴다.
+- **CO-18b 판정 기준은 본 것을 내 말로** (기획 @v5 0.1): 전문 용어 없이 출력에 무엇이 나왔고 대충 무엇을 하는지 자기 말로 말하면 `correct`. 용어와 정확한 기능 이름은 조건이 아니다. `partial`은 본 것 자체가 틀렸거나 출력의 중요한 덩어리를 통째로 놓쳤을 때, `wrong`은 실행 결과와 반대되는 설명일 때만. 고정 규칙 13번.
+- **CO-18c 잘한 점 먼저** (기획 @v5 0.3): `good`은 학습자가 맞게 본 부분을 구체적으로 짚고, `look`은 명령형이 아니라 제안으로 끝낸다. 고정 규칙 14번. 과목 `persona`도 이 말투와 어긋나지 않게 쓴다.
 - **CO-18a 지적은 어디를 볼지만** (사용자 결정, 2026-11-26): `partial`과 `wrong`의 `note`는 다시 볼 곳(출력의 한 부분, 열, 학습자 설명 속 낱말)만 가리키고 빠진 사실이나 정답의 뜻을 말하지 않는다. 고정 규칙 12번. 실제 시험에서 "주소와 상태(UP) 정보도 함께 보여준다는 점이 빠졌어요"처럼 빠진 내용을 그대로 말해 사실상 답을 줬기 때문이다.
 - 측정(2026-11-26): `claude -p --model sonnet`에 같은 앞부분 약 5만 토큰을 두 번 보냈을 때, 두 번째 호출은 입력 전부를 캐시에서 읽고 약 2초에 끝났다. 캐시 유지 시간은 1시간 종류였다.
 

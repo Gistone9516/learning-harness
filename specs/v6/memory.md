@@ -104,6 +104,13 @@ format_for_prompt(hits, budget_chars: int = 1600) -> str
 - **ME-19** 결과는 날짜 오름차순으로 정렬하고 한 줄 `- [MM-dd status] key: gist` 서식, 줄당 200자, 합계 `budget_chars` 이내로 자른다. 같은 결과면 같은 글자가 나오게 해 프롬프트 캐시를 지킨다.
 - **ME-20 질의 구성**: unit과 goal 역할은 현재 영역 이름과 최근 검증 단위 3개, verdict 역할은 현재 과제 문장과 학습자 원문이다. 현재 과제 카드는 `exclude`에 넣고 상태 요약 쪽에 따로 싣는다.
 
+## 5a. 용어집 (glossary.py, 기획 @v5 0.2)
+
+- **ME-23** 과목 `_state/glossary.json`에 `{ 용어: { meaning, asked, first, last } }`를 둔다. 용어 키는 앞뒤 공백을 지우고 ASCII 글자는 소문자로 맞춘다. 쓰기는 `atomic.write`로 한다.
+- **ME-24** `lookup(term)`이 있으면 `asked`를 1 올리고 그대로 돌려준다(AI 호출 없음, `cached = true`). 없으면 server가 `term` 역할로 뜻을 받아 `store(term, meaning)`로 넣는다.
+- **ME-25** `recent(n=20)`은 `last` 내림차순 용어 목록이다. 프롬프트 상태 요약(CO-17 7번)에 들어간다.
+- **ME-10 보강**: 카드 `missing`에는 판정의 `look`을 쓴다(`note`가 `good`, `look`으로 나뉜 뒤, IF-13a).
+
 ## 6. 보호
 
 - **ME-21** 하루에 한 번(그날 첫 턴 때) `cards/`와 `turns.jsonl`을 `backup/<yyyy-mm-dd>/`로 복사한다. 날짜는 IF-22a를 따른다. 사본은 최근 7개만 남긴다.
