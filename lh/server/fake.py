@@ -98,6 +98,8 @@ class EchoPty(FakePty):
         self._outputs = dict(outputs)
         self._default = default
         self._line = ""
+        # 실제 셸처럼 열리자마자 프롬프트를 보인다. 없으면 브라우저 점검 때 터미널이 비어 보인다.
+        self.push(_signal("A") + b"learner@vm:~$ ")
 
     async def send(self, data: str) -> None:
         await super().send(data)

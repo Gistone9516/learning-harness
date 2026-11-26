@@ -6,7 +6,7 @@ import { createController } from "../controller";
 import { createDraftStore } from "../draft";
 import { createKeyPad } from "../keypad";
 import { isWide, sheetHeightPx } from "../keyboard";
-import { nextOpen, verdictArrived } from "../sheet-open";
+import { challengePresented, nextOpen, verdictArrived } from "../sheet-open";
 import { createSocket, wsUrl } from "../socket";
 import { S } from "../strings.ko";
 import type { Store } from "../store";
@@ -107,7 +107,8 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     header.render(snap.state);
     sheet.render(snap.state);
     keyBar.sync();
-    if (verdictArrived(prev, snap.state)) setOpen("verdict_arrived");
+    if (challengePresented(prev, snap.state)) setOpen("challenge_presented");
+    else if (verdictArrived(prev, snap.state)) setOpen("verdict_arrived");
     prev = snap.state;
   };
   const offStore = store.subscribe(renderAll);
