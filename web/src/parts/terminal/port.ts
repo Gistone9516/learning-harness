@@ -13,6 +13,12 @@ export interface TerminalPort {
   fit(): void;
   /** 화면을 비운다. 다시 붙을 때 서버가 최근 출력을 다시 보내므로 겹치지 않게 먼저 비운다(SV-7) */
   reset(): void;
+  /** 글자 선택이 바뀔 때(WB-24). 선택이 사라져도 불린다 */
+  onSelectionChange(fn: () => void): void;
+  /** 지금 고른 글자. 고른 것이 없으면 빈 문자열 */
+  getSelection(): string;
+  /** 고른 글자가 시작한 줄의 글자(WB-24 context). 고른 것이 없으면 빈 문자열 */
+  getSelectionLine(): string;
   focus(): void;
   dispose(): void;
 }

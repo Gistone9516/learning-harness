@@ -6,6 +6,7 @@ import { createController } from "../controller";
 import { createDraftStore } from "../draft";
 import { createKeyPad } from "../keypad";
 import { isWide, sheetHeightPx } from "../keyboard";
+import { selectionContext, selectionTerm } from "../term-model";
 import { challengePresented, nextOpen, verdictArrived } from "../sheet-open";
 import { createSocket, wsUrl } from "../socket";
 import { S } from "../strings.ko";
@@ -17,6 +18,7 @@ import { el } from "./dom";
 import { createHeader } from "./header";
 import { createKeyBar } from "./keys";
 import { createNotice } from "./notice";
+import { ANCHOR_ATTR, createTermBubble } from "./term-bubble";
 import { createSheet } from "./sheet";
 import { bindViewport, type ViewportInfo } from "./viewport";
 
@@ -48,15 +50,29 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   const termHost = el("div", { class: "cy-term" });
   const header = createHeader({ timers, onInsert: (t) => term.insert(t) });
   const notice = createNotice({ store, timers, onRetryReset: () => void ctrl.resetVm() });
-  const sheet = createSheet(ctrl);
+  const bubble = createTermBubble({ api: deps.api, subject: deps.subject });
+  const sheet = createSheet(ctrl, bubble);
+  // WB-24 터미널 위 오른쪽의 뜻 보기. 글자를 골랐을 때만 보인다
+  const lookup = el("button", { class: "cy-lookup", type: "button", hidden: true, [ANCHOR_ATTR]: "1" }, S.termLookup);
+  const termWrap = el("div", { class: "cy-termwrap" }, termHost, lookup);
   const keyBar = createKeyBar(pad, (d) => socket.send({ t: "in", d }));
-  const body = el("div", { class: "cy-body" }, notice.root, termHost);
+  const body = el("div", { class: "cy-body" }, notice.root, termWrap);
   const frame = el("div", { class: "cy-frame" }, header.root, body, keyBar.root, sheet.root);
   root.replaceChildren(frame);
 
   const term = mountTerminal(termHost, { fontSize: fontSizeFor(isWide(window.innerWidth)) });
   term.onData((d) => socket.send({ t: "in", d: pad.filter(d) }));
   term.onResize((cols, rows) => socket.send({ t: "resize", cols, rows }));
+  term.onSelectionChange(() => {
+    const has = selectionTerm(term.getSelection()) !== null;
+    lookup.hidden = !has;
+    if (!has) bubble.close();
+  });
+  lookup.addEventListener("click", () => {
+    const picked = selectionTerm(term.getSelection());
+    if (picked === null) return;
+    bubble.toggle(lookup, `term:${picked}`, picked, selectionContext(term.getSelectionLine()));
+  });
 
   const socket = createSocket({
     url: wsUrl(location, deps.subject),
@@ -139,6 +155,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     offVp();
     window.removeEventListener("resize", onResize);
     socket.close();
+    bubble.dispose();
     term.dispose();
   };
 }

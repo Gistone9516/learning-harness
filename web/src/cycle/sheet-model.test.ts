@@ -11,7 +11,7 @@ import { makeRun, makeState } from "./test-fixtures";
 import type { CycleState, Verdict } from "./types";
 
 const ui: SheetUi = { disputing: false, confirmReveal: false };
-const v = (verdict: Verdict, note = "note") => ({ verdict, note });
+const v = (verdict: Verdict, good = "good", look: string | null = "look", terms: string[] = []) => ({ verdict, good, look, terms });
 
 describe("WB-5.1 단계별 시트 표", () => {
   it("idle: fallback이 없으면 준비 중, 입력과 주 버튼 없음", () => {
@@ -44,7 +44,7 @@ describe("WB-5.1 단계별 시트 표", () => {
 
   it("warmup_result: 판정과 지적, 입력 없음, 다음", () => {
     const m = deriveSheet(makeState({ phase: "warmup_result", last_verdict: v("partial") }), ui);
-    expect(m.top).toMatchObject({ kind: "verdict", verdict: "partial", note: "note" });
+    expect(m.top).toMatchObject({ kind: "verdict", verdict: "partial", good: "good", look: "look" });
     expect(m.inputTitle).toBeNull();
     expect(m.primary).toMatchObject({ kind: "next", label: S.btnNext });
   });
@@ -95,9 +95,17 @@ describe("WB-8a 판정 단계의 주 버튼", () => {
     expect(deriveSheet(makeState({ phase, last_verdict: v("hold") }), ui).primary?.kind).toBe("next");
   });
 
-  it.each(phases)("%s: partial과 wrong이면 보내기", (phase) => {
-    expect(deriveSheet(makeState({ phase, last_verdict: v("partial") }), ui).primary?.kind).toBe("send");
+  it.each(phases)("WB-8a %s: partial은 입력이 비면 다음, 글자가 있으면 보내기", (phase) => {
+    const s = makeState({ phase, last_verdict: v("partial") });
+    expect(deriveSheet(s, ui).primary).toMatchObject({ kind: "next", label: S.btnNext });
+    expect(deriveSheet(s, ui, "").primary?.kind).toBe("next");
+    expect(deriveSheet(s, ui, "   ").primary?.kind).toBe("next");
+    expect(deriveSheet(s, ui, "다시 설명").primary).toMatchObject({ kind: "send", label: S.btnSend });
+  });
+
+  it.each(phases)("WB-8a %s: wrong이면 입력과 상관없이 보내기", (phase) => {
     expect(deriveSheet(makeState({ phase, last_verdict: v("wrong") }), ui).primary?.kind).toBe("send");
+    expect(deriveSheet(makeState({ phase, last_verdict: v("wrong") }), ui, "x").primary?.kind).toBe("send");
   });
 
   it.each(phases)("%s: hint_rung이 3이면 wrong이어도 다음", (phase) => {
@@ -172,6 +180,18 @@ describe("WB-9 WB-10 WB-11 표시", () => {
   it("WB-9 판정이 hold면 보류 안내를 함께 보인다", () => {
     const m = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v("hold") }), ui);
     expect(m.top).toMatchObject({ kind: "verdict", label: S.verdictLabel.hold, holdNote: S.holdNote });
+  });
+
+  it("WB-9 판정은 좋았던 점, 더 볼 곳, 용어로 나뉘어 담긴다. 더 볼 곳이 null이면 그대로 null", () => {
+    const a = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v("partial", "g", "l", ["t"]) }), ui);
+    expect(a.top).toMatchObject({ good: "g", look: "l", terms: ["t"] });
+    const b = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v("correct", "g", null) }), ui);
+    expect(b.top).toMatchObject({ good: "g", look: null });
+  });
+
+  it("WB-23 힌트의 용어 목록이 모델에 실린다", () => {
+    const m = deriveSheet(makeState({ hint_text: "see ip", hint_terms: ["ip"] }), ui);
+    expect(m.hintTerms).toEqual(["ip"]);
   });
 
   it("WB-9 판정 한 단어는 맞음, 부분, 틀림, 보류", () => {
@@ -278,9 +298,16 @@ describe("WB-8b 다음만 남으면 입력 칸을 숨김", () => {
     expect(m.showRunsSummary).toBe(false);
   });
 
-  it("WB-8b 부분 판정이면 입력 칸이 남는다", () => {
-    const m = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v("partial") }), ui);
+  it("WB-8b 부분 판정이면 주 버튼이 다음이어도 입력 칸이 남는다", () => {
+    const m = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v("partial") }), ui, "");
+    expect(m.primary?.kind).toBe("next");
     expect(m.inputTitle).not.toBeNull();
+    expect(m.showRunsSummary).toBe(true);
+  });
+
+  it("WB-8b 부분 판정이어도 정답 공개 뒤에는 입력 칸을 숨긴다", () => {
+    const m = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v("partial"), hint_rung: 3 }), ui);
+    expect(m.inputTitle).toBeNull();
   });
 
   it("WB-8b 이의 모드에서는 다시 나타난다", () => {

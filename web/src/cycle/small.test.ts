@@ -146,7 +146,7 @@ describe("WB-3 WB-4 WB-5 높이와 시트", () => {
 
   it("WB-4 판정 도착은 턴이 진행되어 새 판정이 생겼을 때만이다", () => {
     const a = makeState({ seq: 1 });
-    const b = makeState({ seq: 2, last_verdict: { verdict: "wrong", note: "n" } });
+    const b = makeState({ seq: 2, last_verdict: { verdict: "wrong", good: "g", look: "l", terms: [] } });
     expect(verdictArrived(a, b)).toBe(true);
     expect(verdictArrived(b, { ...b, busy: true })).toBe(false);
     expect(verdictArrived(a, a)).toBe(false);
@@ -270,5 +270,38 @@ describe("WebSocket 연결", () => {
   it("SV-3 같은 출처 주소를 만들고 토큰은 URL에 넣지 않는다", () => {
     expect(wsUrl({ protocol: "https:", host: "h:1" }, "s 1")).toBe("wss://h:1/api/s/s%201/ws");
     expect(wsUrl({ protocol: "http:", host: "h:1" }, "s1")).toBe("ws://h:1/api/s/s1/ws");
+  });
+});
+
+describe("WB-23 WB-24 용어 뜻 호출", () => {
+  it("POST /api/s/{id}/term에 토큰을 달고 term과 context를 보낸다", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const api = createApi({
+      getToken: () => "tok",
+      fetchImpl: (async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(JSON.stringify({ term: "ARP", meaning: "뜻", cached: true }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    const r = await api.term("s 1", "ARP", "line");
+    expect(r).toEqual({ ok: true, value: { term: "ARP", meaning: "뜻", cached: true } });
+    expect(calls[0].url).toBe("/api/s/s%201/term");
+    expect(calls[0].init.method).toBe("POST");
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ term: "ARP", context: "line" });
+  });
+
+  it("context가 없으면 본문에 넣지 않고, 오류 응답은 실패로 돌려준다", async () => {
+    let body = "";
+    const api = createApi({
+      getToken: () => "t",
+      fetchImpl: (async (_u: string, init: RequestInit) => {
+        body = init.body as string;
+        return new Response(JSON.stringify({ error: "E_BAD_INPUT", detail: "x" }), { status: 400 });
+      }) as unknown as typeof fetch,
+    });
+    const r = await api.term("s", "ARP");
+    expect(JSON.parse(body)).toEqual({ term: "ARP" });
+    expect(r).toMatchObject({ ok: false, error: "E_BAD_INPUT" });
   });
 });

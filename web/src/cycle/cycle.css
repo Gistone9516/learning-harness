@@ -42,6 +42,7 @@ button { cursor: pointer; }
 .cy-band { flex: none; display: flex; align-items: center; gap: var(--lh-s3); padding: var(--lh-s2) var(--lh-s4); background: var(--lh-amber-bg); color: var(--lh-amber-ink); font-size: 13px; }
 .cy-band-text { flex: 1; }
 .cy-band-btn { border: 1px solid var(--lh-amber-line); border-radius: var(--lh-r-xs); background: transparent; padding: var(--lh-s1) var(--lh-s3); color: inherit; }
+.cy-termwrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .cy-term { flex: 1; min-height: 0; background: var(--lh-code-bg); padding: var(--lh-s2); overflow: hidden; }
 
 .cy-keys { flex: none; display: flex; gap: var(--lh-s1); padding: var(--lh-s1) var(--lh-s2); background: var(--lh-surface-sunk); border-top: 1px solid var(--lh-line); overflow-x: auto; }
@@ -60,6 +61,23 @@ button { cursor: pointer; }
 .cy-handle-bar { width: 40px; height: 4px; border-radius: var(--lh-r-pill); background: var(--lh-line-strong); }
 .cy-top { display: flex; align-items: baseline; gap: var(--lh-s2); flex-wrap: wrap; font-size: 14px; }
 .cy-top-text { color: var(--lh-ink-soft); }
+/* WB-9 판정 세 줄. 줄 높이는 1.5배, 줄 사이 간격은 그 절반(0.75em) 이상이다.
+   WB-25 판정 블록 위에는 줄 높이 하나(1.5em) 이상의 여백을 둔다. 시트와 PC 오른쪽 패널이 같은 규칙을 쓴다. */
+.cy-top.cy-verdict { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; line-height: 1.5; row-gap: 0.8em; margin-top: 1.5em; }
+.cy-vrow { display: flex; align-items: baseline; gap: var(--lh-s2); }
+.cy-vhead { align-items: center; }
+.cy-vlabel { flex: none; font-size: 12px; color: var(--lh-ink-faint); }
+.cy-vtext { color: var(--lh-ink-soft); font-size: 14px; min-width: 0; }
+/* WB-23 용어와 말풍선 */
+.cy-tw { position: relative; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.cy-tip { position: absolute; left: 0; top: 100%; margin-top: var(--lh-s1); z-index: 5; min-width: 120px; max-width: 240px; padding: var(--lh-s2) var(--lh-s3); border-radius: var(--lh-r-xs); background: var(--lh-ink); color: var(--lh-surface); font-size: 13px; line-height: 1.4; text-decoration: none; cursor: default; }
+.cy-tip-dots { display: inline-flex; gap: 5px; }
+.cy-tip-dots i { width: 6px; height: 6px; border-radius: var(--lh-r-pill); background: var(--lh-surface); animation: cy-pulse 1.2s ease-in-out infinite; }
+.cy-tip-dots i:nth-child(2) { animation-delay: 0.15s; }
+.cy-tip-dots i:nth-child(3) { animation-delay: 0.3s; }
+/* WB-24 터미널 위 오른쪽의 뜻 보기. 말풍선은 이 버튼 아래에 붙는다 */
+.cy-lookup { position: absolute; top: var(--lh-s2); right: var(--lh-s2); z-index: 4; padding: var(--lh-s1) var(--lh-s3); border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-xs); background: var(--lh-surface); font-size: 13px; }
+.cy-lookup .cy-tip { left: auto; right: 0; }
 .cy-vdot { width: 10px; height: 10px; border-radius: var(--lh-r-pill); align-self: center; background: var(--lh-ink-faint); }
 .cy-vdot.is-correct { background: var(--lh-ok); }
 .cy-vdot.is-partial { background: var(--lh-primary); }

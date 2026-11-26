@@ -32,7 +32,18 @@ export interface Primary {
 export type TopLine =
   | { kind: "none" }
   | { kind: "text"; text: string }
-  | { kind: "verdict"; verdict: Verdict; label: string; note: string; holdNote: string | null };
+  | {
+      kind: "verdict";
+      verdict: Verdict;
+      label: string;
+      /** WB-9 좋았던 점 */
+      good: string;
+      /** WB-9 더 볼 곳. null이면 줄을 두지 않는다 */
+      look: string | null;
+      /** WB-23 good과 look 안에서 누를 수 있는 용어 */
+      terms: string[];
+      holdNote: string | null;
+    };
 
 export interface Comparison {
   prediction: string;
@@ -43,6 +54,8 @@ export interface SheetModel {
   top: TopLine;
   /** 힌트 칸 문장. 시트 맨 위 줄 바로 아래에 보인다 */
   hintText: string | null;
+  /** WB-23 힌트 안에서 누를 수 있는 용어 */
+  hintTerms: string[];
   inputTitle: string | null;
   primary: Primary | null;
   comparison: Comparison | null;
@@ -65,12 +78,16 @@ export const canHint = (s: CycleState): boolean =>
 /** 힌트 사다리의 다음 걸음이 정답 공개인가. 확인을 거쳐 reveal_confirm을 보낸다(WB-10, core.md 2.2) */
 export const nextHintIsReveal = (s: CycleState): boolean => canHint(s) && s.hint_rung === 2;
 
-/** WB-8a, 판정이 correct나 hold이거나 정답을 공개했으면 다음, 아니면 보내기 */
-function judgeButton(s: CycleState, locked: boolean): Primary {
+/**
+ * WB-8a, 판정이 correct나 hold이거나 정답을 공개했으면 다음.
+ * partial이면 입력 칸이 비었을 때 다음, 글자가 있으면 보내기. wrong이면 보내기.
+ */
+function judgeButton(s: CycleState, locked: boolean, hasText: boolean): Primary {
   const v = s.last_verdict?.verdict;
   if (v === "correct" || v === "hold" || s.hint_rung === 3) {
     return { kind: "next", label: S.btnNext, locked };
   }
+  if (v === "partial" && !hasText) return { kind: "next", label: S.btnNext, locked };
   return { kind: "send", label: S.btnSend, locked };
 }
 
@@ -88,7 +105,9 @@ function verdictTop(s: CycleState): TopLine {
     kind: "verdict",
     verdict: v.verdict,
     label: S.verdictLabel[v.verdict],
-    note: v.note,
+    good: v.good,
+    look: v.look,
+    terms: v.terms,
     holdNote: v.verdict === "hold" ? S.holdNote : null,
   };
 }
@@ -105,7 +124,7 @@ export function comparisonOf(s: CycleState): Comparison {
 type PhasePart = Pick<SheetModel, "top" | "inputTitle" | "primary" | "comparison">;
 
 /** web.md 5.1 표를 코드로 옮긴 것. phase마다 시트 맨 위 줄, 입력 칸 제목, 주 버튼을 정한다 */
-function byPhase(s: CycleState, locked: boolean): PhasePart {
+function byPhase(s: CycleState, locked: boolean, hasText: boolean): PhasePart {
   const none: TopLine = { kind: "none" };
   switch (s.phase) {
     case "idle":
@@ -136,9 +155,9 @@ function byPhase(s: CycleState, locked: boolean): PhasePart {
       return { top: none, inputTitle: S.titleExplain, primary: runButton(s, locked), comparison: null };
     case "unit_explain":
     case "combo_explain":
-      return { top: verdictTop(s), inputTitle: S.titleReexplain, primary: judgeButton(s, locked), comparison: null };
+      return { top: verdictTop(s), inputTitle: S.titleReexplain, primary: judgeButton(s, locked, hasText), comparison: null };
     case "why_answer":
-      return { top: verdictTop(s), inputTitle: S.titleAnswer, primary: judgeButton(s, locked), comparison: null };
+      return { top: verdictTop(s), inputTitle: S.titleAnswer, primary: judgeButton(s, locked, hasText), comparison: null };
     case "final_run":
       return {
         top: s.notice ? { kind: "text", text: s.notice } : none,
@@ -151,13 +170,18 @@ function byPhase(s: CycleState, locked: boolean): PhasePart {
   }
 }
 
-export function deriveSheet(s: CycleState, ui: SheetUi): SheetModel {
-  const base = byPhase(s, s.busy);
+/**
+ * input은 기본 입력 칸에 든 글자다. WB-8a의 부분 판정에서 주 버튼을 가르는 데 쓴다.
+ */
+export function deriveSheet(s: CycleState, ui: SheetUi, input = ""): SheetModel {
+  const base = byPhase(s, s.busy, input.trim().length > 0);
   let { top, inputTitle, primary } = base;
 
-  // WB-8b 다음으로 넘어가는 것만 남았으면(맞음, 보류, 정답 공개 뒤) 입력 칸을 숨긴다.
+  // WB-8b 다음 말고 할 일이 없으면(맞음, 보류, 정답 공개 뒤) 입력 칸을 숨긴다.
   // 쓸 일이 없는 칸이 남아 있으면 다시 써야 하는지 헷갈리게 한다 (실제 화면 점검, 2026-11-26).
-  if (primary?.kind === "next") inputTitle = null;
+  // 부분 판정은 주 버튼이 다음이어도 다시 설명할 수 있으므로 입력 칸을 남긴다.
+  const partialKeep = s.last_verdict?.verdict === "partial" && s.hint_rung !== 3 && s.phase !== "warmup_result";
+  if (primary?.kind === "next" && !partialKeep) inputTitle = null;
 
   // 이의 모드(WB-8): 입력 칸 제목과 주 버튼을 바꾼다
   const disputing = ui.disputing && canDispute(s);
@@ -176,6 +200,7 @@ export function deriveSheet(s: CycleState, ui: SheetUi): SheetModel {
   return {
     top,
     hintText: s.hint_text && s.hint_text.length > 0 ? s.hint_text : null,
+    hintTerms: s.hint_terms ?? [],
     inputTitle,
     primary,
     comparison: base.comparison,

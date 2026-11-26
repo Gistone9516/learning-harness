@@ -47,10 +47,19 @@ export interface Challenge {
   uses: string[];
 }
 
-/** IF-13a */
+/** IF-13a 판정을 좋았던 점, 더 볼 곳, 누를 수 있는 용어로 나눈 모양 */
 export interface VerdictReply {
   verdict: Verdict;
-  note: string;
+  good: string;
+  look: string | null;
+  terms: string[];
+}
+
+/** IF-13b 용어 뜻 */
+export interface TermReply {
+  term: string;
+  meaning: string;
+  cached: boolean;
 }
 
 export interface AreaProgress {
@@ -72,6 +81,7 @@ export interface CycleState {
   notice: string | null;
   hint_rung: HintRung;
   hint_text: string | null;
+  hint_terms: string[];
   disputed: boolean;
   runs: RunRecord[];
   areas: AreaProgress[];

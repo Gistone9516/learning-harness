@@ -43,6 +43,12 @@ export const S = {
     hold: "보류",
   },
   holdNote: "근거가 부족해 판정을 보류함",
+  labelGood: "좋았던 점",
+  labelLook: "더 볼 곳",
+
+  // 용어 뜻(WB-23, WB-24)
+  termLookup: "뜻 보기",
+  termFailed: "뜻을 가져오지 못함",
 
   // 워밍업 비교(WB-11)
   comparePrediction: "내 예측",

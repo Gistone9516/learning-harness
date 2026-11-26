@@ -50,6 +50,15 @@ export function mountTerminal(host: HTMLElement, opts: TerminalOptions): Termina
       onResize?.(term.cols, term.rows);
     },
     reset: () => term.reset(),
+    onSelectionChange(fn) {
+      term.onSelectionChange(fn);
+    },
+    getSelection: () => term.getSelection(),
+    getSelectionLine() {
+      const pos = term.getSelectionPosition();
+      if (!pos) return "";
+      return term.buffer.active.getLine(pos.start.y)?.translateToString(true) ?? "";
+    },
     focus: () => term.focus(),
     dispose: () => term.dispose(),
   };

@@ -13,7 +13,9 @@ import {
 } from "../sheet-model";
 import { S } from "../strings.ko";
 import type { CycleState } from "../types";
+import { splitTerms } from "../term-model";
 import { clear, el } from "./dom";
+import { appendTermText, type TermBubble } from "./term-bubble";
 
 export interface Sheet {
   root: HTMLElement;
@@ -23,7 +25,7 @@ export interface Sheet {
   render(s: CycleState): void;
 }
 
-export function createSheet(ctrl: Controller): Sheet {
+export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
   const handle = el("button", { class: "cy-handle", type: "button", "aria-label": S.sheetHandle }, el("span", { class: "cy-handle-bar" }));
   const topLine = el("div", { class: "cy-top" });
   const hint = el("div", { class: "cy-hint", hidden: true });
@@ -48,10 +50,22 @@ export function createSheet(ctrl: Controller): Sheet {
   let runsOpen = false;
   const expandedRuns = new Set<string>();
   let resetAsk = false;
+  // 판정과 힌트 칸은 내용이 바뀔 때만 다시 만든다. 입력 중에 다시 그려도 열어 둔 말풍선이 사라지지 않게 하기 위해서다
+  let topSig = "";
+  let hintSig = "";
+  let hadText = false;
 
   const slot = (): "main" | "dispute" => (model?.disputing ? "dispute" : "main");
 
-  textarea.addEventListener("input", () => ctrl.setInput(slot(), textarea.value));
+  textarea.addEventListener("input", () => {
+    ctrl.setInput(slot(), textarea.value);
+    // WB-8a 입력이 비었는지가 바뀌면 주 버튼 글자가 바뀌어야 하므로 다시 그린다
+    const has = textarea.value.trim().length > 0;
+    if (has !== hadText) {
+      hadText = has;
+      if (cur) render(cur);
+    }
+  });
   textarea.addEventListener("keydown", (e) => {
     // WB-19 한글 조합 중의 Enter는 무시한다. 조합이 아닌 Enter는 주 버튼과 같다. 다음 버튼은 입력과 무관하므로 제외한다
     if (!isSubmitKey(e)) return;
@@ -87,19 +101,42 @@ export function createSheet(ctrl: Controller): Sheet {
     void ctrl.pickMenu(id);
   }
 
+  /** 이름표와 문장 한 줄. 문장 안의 용어는 누를 수 있다(WB-9, WB-23) */
+  function labelRow(name: string, text: string, terms: string[], slotName: string): HTMLElement {
+    const body = el("span", { class: "cy-vtext" });
+    appendTermText(body, text, splitTerms(text, terms), slotName, bubble);
+    return el("div", { class: "cy-vrow" }, el("span", { class: "cy-vlabel" }, name), body);
+  }
+
   function renderTop(m: SheetModel): void {
+    const sig = JSON.stringify(m.top);
+    if (sig === topSig) return;
+    topSig = sig;
+    bubble.close();
     clear(topLine);
     const t = m.top;
     topLine.hidden = t.kind === "none";
+    topLine.classList.toggle("cy-verdict", t.kind === "verdict");
     if (t.kind === "text") topLine.append(el("span", { class: "cy-top-text" }, t.text));
     if (t.kind === "verdict") {
+      // WB-9 세 줄: 판정 한 단어, 좋았던 점, 더 볼 곳(없으면 줄을 두지 않음), 보류 안내
       topLine.append(
-        el("span", { class: `cy-vdot is-${t.verdict}` }),
-        el("span", { class: "cy-vword" }, t.label),
-        el("span", { class: "cy-top-text" }, t.note),
+        el("div", { class: "cy-vrow cy-vhead" }, el("span", { class: `cy-vdot is-${t.verdict}` }), el("span", { class: "cy-vword" }, t.label)),
+        labelRow(S.labelGood, t.good, t.terms, "good"),
       );
-      if (t.holdNote) topLine.append(el("span", { class: "cy-faint" }, t.holdNote));
+      if (t.look !== null) topLine.append(labelRow(S.labelLook, t.look, t.terms, "look"));
+      if (t.holdNote) topLine.append(el("div", { class: "cy-faint cy-vrow" }, t.holdNote));
     }
+  }
+
+  function renderHint(m: SheetModel): void {
+    const sig = JSON.stringify([m.hintText, m.hintTerms]);
+    hint.hidden = m.hintText === null;
+    if (sig === hintSig) return;
+    hintSig = sig;
+    bubble.close();
+    clear(hint);
+    if (m.hintText !== null) appendTermText(hint, m.hintText, splitTerms(m.hintText, m.hintTerms), "hint", bubble);
   }
 
   function renderRuns(s: CycleState, m: SheetModel): void {
@@ -152,12 +189,11 @@ export function createSheet(ctrl: Controller): Sheet {
 
   function render(s: CycleState): void {
     cur = s;
-    const m = deriveSheet(s, ctrl.getUi());
+    const m = deriveSheet(s, ctrl.getUi(), ctrl.getInput("main"));
     model = m;
     renderTop(m);
 
-    hint.hidden = m.hintText === null;
-    hint.textContent = m.hintText ?? "";
+    renderHint(m);
     confirm.hidden = !m.confirmReveal;
 
     compare.hidden = m.comparison === null;
@@ -181,6 +217,7 @@ export function createSheet(ctrl: Controller): Sheet {
     // 입력 칸 값은 컨트롤러가 가진 값과 다를 때만 맞춘다. 같으면 건드리지 않아 커서 위치를 지킨다
     const want = ctrl.getInput(slot());
     if (textarea.value !== want) textarea.value = want;
+    hadText = slot() === "main" ? want.trim().length > 0 : hadText;
 
     const p = m.primary;
     primary.hidden = p === null || p.locked;

@@ -15,6 +15,7 @@ export function makeState(over: Partial<CycleState> = {}): CycleState {
     notice: null,
     hint_rung: 0,
     hint_text: null,
+    hint_terms: [],
     disputed: false,
     runs: [],
     areas: [

@@ -115,7 +115,7 @@ describe("WB-15 입력 보존", () => {
     const base = makeState({ phase: "unit_run", seq: 4, runs: [makeRun("r1")] });
     const t = setup(
       base,
-      async () => ok(makeState({ seq: 5, phase: "unit_explain", last_verdict: { verdict: "wrong", note: "n" } }), 2),
+      async () => ok(makeState({ seq: 5, phase: "unit_explain", last_verdict: { verdict: "wrong", good: "g", look: "l", terms: [] } }), 2),
     );
     t.ctrl.setInput("main", "answer");
     t.timers.advance(1000);
@@ -205,7 +205,7 @@ describe("오류 안내", () => {
 
 describe("WB-8 WB-10 힌트, 이의, 정답 공개", () => {
   const judged = (over: Partial<CycleState> = {}) =>
-    makeState({ phase: "unit_explain", seq: 3, last_verdict: { verdict: "wrong", note: "n" }, ...over });
+    makeState({ phase: "unit_explain", seq: 3, last_verdict: { verdict: "wrong", good: "g", look: "l", terms: [] }, ...over });
 
   it("WB-8 힌트(rung 0과 1)는 바로 hint 행동을 보낸다", async () => {
     const t = setup(judged({ hint_rung: 1 }), async () => ok(judged({ hint_rung: 2 }), 2));
