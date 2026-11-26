@@ -1,0 +1,239 @@
+// 시트 상태 계산. CycleState와 화면 임시 상태에서 시트가 보일 모양을 정한다(web.md 5.1의 표, WB-8, WB-8a, WB-14).
+// 입출력이 없는 순수 함수만 둔다. 그리는 쪽(view/sheet.ts)은 이 결과를 그대로 그린다.
+
+import { S } from "./strings.ko";
+import type { Action, CycleState, Phase, RunRecord, Verdict } from "./types";
+
+/** 실행 단계: 과제가 제시되었고 판정 전(core.md 2.1) */
+export const RUN_PHASES: readonly Phase[] = ["warmup_run", "unit_run", "combo_run"];
+/** 판정 단계: 판정을 받았거나 받는 중 */
+export const VERDICT_PHASES: readonly Phase[] = ["warmup_result", "unit_explain", "combo_explain", "why_answer"];
+
+export const isRunPhase = (p: Phase): boolean => RUN_PHASES.includes(p);
+export const isVerdictPhase = (p: Phase): boolean => VERDICT_PHASES.includes(p);
+
+/** 시트 안에서만 쓰는 화면 임시 상태 */
+export interface SheetUi {
+  /** 이의 입력 중인가(WB-8) */
+  disputing: boolean;
+  /** 정답 공개 확인을 띄웠는가(WB-10) */
+  confirmReveal: boolean;
+}
+
+export type PrimaryKind = "send" | "next" | "retry" | "dispute" | "final";
+
+export interface Primary {
+  kind: PrimaryKind;
+  label: string;
+  /** busy일 때 잠긴다(WB-13) */
+  locked: boolean;
+}
+
+export type TopLine =
+  | { kind: "none" }
+  | { kind: "text"; text: string }
+  | { kind: "verdict"; verdict: Verdict; label: string; note: string; holdNote: string | null };
+
+export interface Comparison {
+  prediction: string;
+  resultLines: string[];
+}
+
+export interface SheetModel {
+  top: TopLine;
+  /** 힌트 칸 문장. 시트 맨 위 줄 바로 아래에 보인다 */
+  hintText: string | null;
+  inputTitle: string | null;
+  primary: Primary | null;
+  comparison: Comparison | null;
+  /** 입력 칸 위의 실행 기록 n개 글자를 보이는가(WB-12) */
+  showRunsSummary: boolean;
+  runsCount: number;
+  /** 이의 입력 모드가 실제로 적용되었는가 */
+  disputing: boolean;
+  /** 정답 공개 확인이 실제로 보이는가 */
+  confirmReveal: boolean;
+}
+
+export const canDispute = (s: CycleState): boolean =>
+  isVerdictPhase(s.phase) && s.last_verdict !== null && !s.disputed;
+
+/** 힌트 사다리를 쓸 수 있는가: 실행 단계와 판정 단계에서 hint_rung가 3 미만 */
+export const canHint = (s: CycleState): boolean =>
+  (isRunPhase(s.phase) || isVerdictPhase(s.phase)) && s.hint_rung < 3;
+
+/** 힌트 사다리의 다음 걸음이 정답 공개인가. 확인을 거쳐 reveal_confirm을 보낸다(WB-10, core.md 2.2) */
+export const nextHintIsReveal = (s: CycleState): boolean => canHint(s) && s.hint_rung === 2;
+
+/** WB-8a, 판정이 correct나 hold이거나 정답을 공개했으면 다음, 아니면 보내기 */
+function judgeButton(s: CycleState, locked: boolean): Primary {
+  const v = s.last_verdict?.verdict;
+  if (v === "correct" || v === "hold" || s.hint_rung === 3) {
+    return { kind: "next", label: S.btnNext, locked };
+  }
+  return { kind: "send", label: S.btnSend, locked };
+}
+
+/** 실행 단계의 주 버튼. 정답을 공개했으면 다음이다(WB-8a, CO-4) */
+function runButton(s: CycleState, locked: boolean): Primary {
+  return s.hint_rung === 3
+    ? { kind: "next", label: S.btnNext, locked }
+    : { kind: "send", label: S.btnSend, locked };
+}
+
+function verdictTop(s: CycleState): TopLine {
+  const v = s.last_verdict;
+  if (!v) return { kind: "none" };
+  return {
+    kind: "verdict",
+    verdict: v.verdict,
+    label: S.verdictLabel[v.verdict],
+    note: v.note,
+    holdNote: v.verdict === "hold" ? S.holdNote : null,
+  };
+}
+
+/** WB-11, 예측과 마지막 실행 출력의 첫 3줄 */
+export function comparisonOf(s: CycleState): Comparison {
+  const last = s.runs.length > 0 ? s.runs[s.runs.length - 1] : null;
+  return {
+    prediction: s.prediction ?? "",
+    resultLines: last ? last.output.split("\n").slice(0, 3) : [],
+  };
+}
+
+type PhasePart = Pick<SheetModel, "top" | "inputTitle" | "primary" | "comparison">;
+
+/** web.md 5.1 표를 코드로 옮긴 것. phase마다 시트 맨 위 줄, 입력 칸 제목, 주 버튼을 정한다 */
+function byPhase(s: CycleState, locked: boolean): PhasePart {
+  const none: TopLine = { kind: "none" };
+  switch (s.phase) {
+    case "idle":
+      return { top: { kind: "text", text: S.preparing }, inputTitle: null, primary: null, comparison: null };
+    case "warmup_predict":
+      return {
+        top: { kind: "text", text: S.predictPrompt },
+        inputTitle: S.titlePredict,
+        primary: { kind: "send", label: S.btnSend, locked },
+        comparison: null,
+      };
+    case "warmup_run":
+      return {
+        top: { kind: "text", text: S.comparePrompt },
+        inputTitle: S.titleCompare,
+        primary: runButton(s, locked),
+        comparison: null,
+      };
+    case "warmup_result":
+      return {
+        top: verdictTop(s),
+        inputTitle: null,
+        primary: { kind: "next", label: S.btnNext, locked },
+        comparison: comparisonOf(s),
+      };
+    case "unit_run":
+    case "combo_run":
+      return { top: none, inputTitle: S.titleExplain, primary: runButton(s, locked), comparison: null };
+    case "unit_explain":
+    case "combo_explain":
+      return { top: verdictTop(s), inputTitle: S.titleReexplain, primary: judgeButton(s, locked), comparison: null };
+    case "why_answer":
+      return { top: verdictTop(s), inputTitle: S.titleAnswer, primary: judgeButton(s, locked), comparison: null };
+    case "final_run":
+      return {
+        top: s.notice ? { kind: "text", text: s.notice } : none,
+        inputTitle: null,
+        primary: { kind: "final", label: S.btnFinalDone, locked },
+        comparison: null,
+      };
+    case "track_done":
+      return { top: { kind: "text", text: S.trackDone }, inputTitle: null, primary: null, comparison: null };
+  }
+}
+
+export function deriveSheet(s: CycleState, ui: SheetUi): SheetModel {
+  const base = byPhase(s, s.busy);
+  let { top, inputTitle, primary } = base;
+
+  // 이의 모드(WB-8): 입력 칸 제목과 주 버튼을 바꾼다
+  const disputing = ui.disputing && canDispute(s);
+  if (disputing) {
+    inputTitle = S.titleDispute;
+    primary = { kind: "dispute", label: S.btnDispute, locked: s.busy };
+  }
+
+  // fallback(WB-14): 맨 위 한 줄에 그 문구를 두고 주 버튼은 다시 보내기. 다른 모든 것보다 앞선다.
+  // idle의 주 버튼 이름만 다시 시도다.
+  if (s.fallback !== null && s.phase !== "track_done") {
+    top = { kind: "text", text: s.fallback };
+    primary = { kind: "retry", label: s.phase === "idle" ? S.btnRetryIdle : S.btnResend, locked: s.busy };
+  }
+
+  return {
+    top,
+    hintText: s.hint_text && s.hint_text.length > 0 ? s.hint_text : null,
+    inputTitle,
+    primary,
+    comparison: base.comparison,
+    showRunsSummary: inputTitle !== null && s.phase !== "warmup_predict",
+    runsCount: s.runs.length,
+    disputing,
+    confirmReveal: ui.confirmReveal && nextHintIsReveal(s),
+  };
+}
+
+// 더보기 메뉴(WB-8)
+
+export type MenuItemId = "hint" | "dispute" | "reset_vm";
+
+export interface MenuItem {
+  id: MenuItemId;
+  label: string;
+}
+
+/** 지금 허용되는 행동만 돌려준다. VM 되돌리기는 언제나 있다 */
+export function menuItems(s: CycleState): MenuItem[] {
+  const items: MenuItem[] = [];
+  if (canHint(s)) items.push({ id: "hint", label: nextHintIsReveal(s) ? S.menuReveal : S.menuHint });
+  if (canDispute(s)) items.push({ id: "dispute", label: S.menuDispute });
+  items.push({ id: "reset_vm", label: S.menuResetVm });
+  return items;
+}
+
+/** 힌트 항목을 골랐을 때 하는 일. 세 번째는 확인을 먼저 띄운다(WB-10) */
+export function hintStep(s: CycleState): { kind: "send"; action: Action } | { kind: "confirm" } {
+  return nextHintIsReveal(s) ? { kind: "confirm" } : { kind: "send", action: "hint" };
+}
+
+// 실행 기록(WB-12)
+
+export const RUN_PREVIEW_LINES = 5;
+
+export interface RunView {
+  id: string;
+  cmd: string;
+  lines: string[];
+  /** 접힌 줄이 더 있는가. 더 보기 글자를 보인다 */
+  hasMore: boolean;
+  expanded: boolean;
+}
+
+/** 최근 기록이 위에 온다. 기록마다 명령 한 줄과 출력 앞 5줄, 더 긴 출력은 더 보기로 접는다 */
+export function runsView(runs: RunRecord[], expanded: ReadonlySet<string>): RunView[] {
+  return [...runs].reverse().map((r) => {
+    const all = r.output.length > 0 ? r.output.split("\n") : [];
+    const open = expanded.has(r.id);
+    return {
+      id: r.id,
+      cmd: r.cmd,
+      lines: open ? all : all.slice(0, RUN_PREVIEW_LINES),
+      hasMore: all.length > RUN_PREVIEW_LINES,
+      expanded: open,
+    };
+  });
+}
+
+/** 실행 단계에서 보내기를 눌렀을 때 실행 기록이 없으면 서버까지 보내지 않는다(WB-12) */
+export function blockedForNoRun(s: CycleState, action: Action): boolean {
+  return action === "submit" && isRunPhase(s.phase) && s.runs.length === 0;
+}

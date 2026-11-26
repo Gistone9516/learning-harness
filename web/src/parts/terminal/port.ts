@@ -1,0 +1,24 @@
+// 터미널 파츠의 경계(WB-17). 화면 코드는 xterm을 모르고 이 인터페이스만 쓴다.
+
+export interface TerminalPort {
+  /** 사용자가 친 글자나 붙여넣은 글자. WebSocket in으로 보낸다 */
+  onData(fn: (d: string) => void): void;
+  /** 글자 칸 수가 바뀔 때. WebSocket resize로 보낸다 */
+  onResize(fn: (cols: number, rows: number) => void): void;
+  /** WebSocket out으로 온 출력을 그린다 */
+  write(d: string): void;
+  /** 입력줄에 글자를 넣는다. Enter는 넣지 않는다(WB-7) */
+  insert(text: string): void;
+  /** 컨테이너 크기에 맞추고 resize를 알린다(WB-4) */
+  fit(): void;
+  focus(): void;
+  dispose(): void;
+}
+
+export interface TerminalOptions {
+  /** 휴대폰 13, PC 14(WB-17) */
+  fontSize: number;
+}
+
+/** WB-17 글자 크기. 가로 900px 이상이면 PC */
+export const fontSizeFor = (wide: boolean): number => (wide ? 14 : 13);
