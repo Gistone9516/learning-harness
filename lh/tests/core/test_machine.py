@@ -161,14 +161,14 @@ def test_transition_run_phase_submit_with_run(phase, after):
     assert r.state.phase is after
     assert r.state.last_verdict.verdict is Verdict.PARTIAL
     assert r.state.seq == 6
-    assert r.record.verdict.note == "close"
+    assert r.record.verdict.good == "close" and r.record.verdict.look == "l"
 
 
 def test_warmup_verdict_is_visible_in_warmup_result():
     st = state_in(Phase.WARMUP_RUN, kind="warmup", runs=True, prediction="p")
     r = go(st, "submit", ctx_for(), "verdict", verdict_result("wrong", "no"))
     assert r.state.phase is Phase.WARMUP_RESULT
-    assert r.state.last_verdict.note == "no"
+    assert r.state.last_verdict.good == "no"
 
 
 @pytest.mark.parametrize("phase", [Phase.WARMUP_RUN, Phase.UNIT_RUN, Phase.COMBO_RUN])
@@ -275,7 +275,7 @@ def test_transition_ai_event_without_payload_is_rejected():
 # ---------------------------------------------------------------- CO-4 넘어가기 조건
 
 
-@pytest.mark.parametrize("verdict,ok", [(Verdict.CORRECT, True), (Verdict.HOLD, True), (Verdict.PARTIAL, False), (Verdict.WRONG, False), (None, False)])
+@pytest.mark.parametrize("verdict,ok", [(Verdict.CORRECT, True), (Verdict.HOLD, True), (Verdict.PARTIAL, True), (Verdict.WRONG, False), (None, False)])
 @pytest.mark.parametrize("phase", [Phase.UNIT_EXPLAIN, Phase.COMBO_EXPLAIN, Phase.WHY_ANSWER])
 def test_CO_4_next_on_explain_phases(phase, verdict, ok):
     st = state_in(phase, verdict=verdict)
@@ -391,10 +391,25 @@ def test_CO_5_hold_then_next_moves_on():
     assert r.record.verdict is None
 
 
-def test_CO_5_partial_and_wrong_cannot_next():
-    for v in (Verdict.PARTIAL, Verdict.WRONG):
-        st = state_in(Phase.UNIT_EXPLAIN, verdict=v)
-        assert step_first(st, "next", ctx_for()).error == "E_PHASE"
+def test_CO_4_partial_can_next_but_wrong_cannot():
+    st = state_in(Phase.UNIT_EXPLAIN, verdict=Verdict.PARTIAL)
+    assert step_first(st, "next", ctx_for()).error is None
+    st = state_in(Phase.UNIT_EXPLAIN, verdict=Verdict.WRONG)
+    assert step_first(st, "next", ctx_for()).error == "E_PHASE"
+
+
+def test_IF_13a_verdict_reply_carries_good_look_terms():
+    st = state_in(Phase.UNIT_RUN, runs=True)
+    r = go(st, "submit", ctx_for(), "verdict", verdict_result("partial", "g1", "l1", ("t1",)), "x")
+    v = r.state.last_verdict
+    assert (v.good, v.look, v.terms) == ("g1", "l1", ("t1",))
+    assert r.record.verdict.to_dict()["terms"] == ["t1"]
+
+
+def test_CO_14a_hint_terms_go_into_state_and_reset_on_new_challenge():
+    st = state_in(Phase.UNIT_RUN, runs=True)
+    r = go(st, "hint", ctx_for(), "hint", {"hint": "see the flag", "terms": ["flag"]}, "x")
+    assert r.state.hint_terms == ("flag",) and r.record.hint_terms == ("flag",)
 
 
 def test_CO_5c_accepted_step_clears_fallback_and_bumps_seq():

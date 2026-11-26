@@ -20,6 +20,7 @@ from lh.core.types import (
     parse_ts,
 )
 from lh.memory.cards import CardStore
+from lh.memory.glossary import Glossary
 from lh.memory.index import IndexScheduler, SubjectIndex
 from lh.memory.paths import StatePaths
 from lh.memory.search import SubjectSearch
@@ -116,6 +117,7 @@ class SubjectRuntime:
     _tasks: set["asyncio.Task[Any]"] = field(default_factory=set)
     _reset_task: Optional["asyncio.Task[Any]"] = None
     lock_file: Any = None
+    glossary: Optional[Glossary] = None
 
     # ---------------------------------------------------------------- 화면에 내려가는 상태
 

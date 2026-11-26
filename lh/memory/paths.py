@@ -40,6 +40,10 @@ class StatePaths:
         return self.index / "signature.json"
 
     @property
+    def glossary(self) -> Path:
+        return self.root / "glossary.json"
+
+    @property
     def metrics(self) -> Path:
         return self.root / "log" / "metrics.jsonl"
 

@@ -230,7 +230,7 @@ def test_sv9a_call_failures_count_as_rejections(tmp_path: Path) -> None:
 
 
 def test_sv9_ctx_hint_naming_current_unit_is_allowed_and_foreign_is_not(tmp_path: Path) -> None:
-    scripts = {**SCRIPTS, "hint": ['{"hint": "try gamma with alpha"}', '{"hint": "think about alpha"}']}
+    scripts = {**SCRIPTS, "hint": ['{"hint": "try gamma with alpha", "terms": []}', '{"hint": "think about alpha", "terms": []}']}
 
     async def body() -> None:
         async with Harness(tmp_path, scripts=scripts) as h:

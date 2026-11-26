@@ -42,7 +42,7 @@ def test_IF_13_cycle_state_roundtrip_and_field_names():
     d = st.to_dict()
     assert list(d) == [
         "schema", "subject", "config_hash", "seq", "phase", "challenge", "prediction", "last_verdict",
-        "notice", "hint_rung", "hint_text", "disputed", "runs", "areas", "area_current", "busy",
+        "notice", "hint_rung", "hint_text", "hint_terms", "disputed", "runs", "areas", "area_current", "busy",
         "fallback", "vm",
     ]
     assert CycleState.from_dict(json.loads(json.dumps(d))) == st
@@ -97,7 +97,7 @@ def test_defaults_match_IF_18_to_IF_22():
     assert (cfg.ai.model_turn, cfg.ai.model_background) == ("sonnet", "sonnet")
     assert (cfg.ai.effort_turn, cfg.ai.effort_background) == ("low", "low")
     assert (cfg.ai.max_attempts, cfg.ai.timeout_s) == (3, 60)
-    assert tuple(vars(cfg.limits).values()) == (120, 80, 160, 160, 120, 160, 300, 120, 1500)
+    assert tuple(vars(cfg.limits).values()) == (120, 60, 60, 24, 3, 80, 160, 160, 120, 160, 300, 120, 1500)
     assert tuple(vars(cfg.runs).values()) == (3, 40, 20, 6000, 500, 200000)
     assert (cfg.language, cfg.timezone) == ("ko", "Asia/Seoul")
     assert (cfg.memory_floor, cfg.memory_band) == (0.70, 0.08)
@@ -106,7 +106,16 @@ def test_defaults_match_IF_18_to_IF_22():
 def test_defaults_merge_overrides_per_key():
     cfg = load_config({**RAW, "ai": {"max_attempts": 5}, "limits": {"unit_chars": 50}})
     assert cfg.ai.max_attempts == 5 and cfg.ai.timeout_s == 60
-    assert cfg.limits.unit_chars == 50 and cfg.limits.note_chars == 80
+    assert cfg.limits.unit_chars == 50 and cfg.limits.good_chars == 60
+
+
+def test_IF_13a_old_note_record_still_loads():
+    from lh.core.types import VerdictReply
+
+    v = VerdictReply.from_dict({"verdict": "partial", "note": "old line"})
+    assert (v.good, v.look, v.terms) == ("old line", None, ())
+    new = VerdictReply.from_dict({"verdict": "wrong", "good": "g", "look": "l", "terms": ["t"]})
+    assert VerdictReply.from_dict(new.to_dict()) == new
 
 
 def test_CO_0_empty_areas_raise():

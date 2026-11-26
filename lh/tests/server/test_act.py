@@ -71,7 +71,7 @@ def test_sv4_errors_are_not_remembered(tmp_path: Path) -> None:
 
 
 def test_sv4_fallback_is_not_remembered(tmp_path: Path) -> None:
-    scripts = {**SCRIPTS, "verdict": ["garbage", "garbage", "garbage", '{"verdict": "correct", "note": ""}']}
+    scripts = {**SCRIPTS, "verdict": ["garbage", "garbage", "garbage", '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}']}
 
     async def body() -> None:
         async with Harness(tmp_path, scripts=scripts) as h:

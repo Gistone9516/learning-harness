@@ -14,7 +14,7 @@ from typing import Any, Callable, Optional, Sequence
 
 from lh.core import select as sel
 from lh.core.machine import step
-from lh.core.prompt import PromptCtx, build
+from lh.core.prompt import GLOSSARY_RECENT_N, PromptCtx, build
 from lh.core.types import (
     EVENT_AI,
     EVENT_SYSTEM,
@@ -57,6 +57,8 @@ _DETAIL = {
 }
 # 한 번의 검색에서 가져오는 카드 수 (ME-17의 k 기본값)
 SEARCH_K = 8
+# SV-17 term 요청에 붙는 context의 최대 글자 수
+TERM_CONTEXT_MAX = 200
 # 본문 글이 꼭 있어야 하는 행동 (IF-8)
 _TEXT_ACTIONS = (Action.SUBMIT.value, Action.DISPUTE.value)
 
@@ -486,7 +488,80 @@ class Engine:
             learner_text=learner,
             reference=reference,
             dispute_text=dispute,
+            glossary_recent=await self._glossary_recent(sub),
         )
+
+    @staticmethod
+    async def _glossary_recent(sub: SubjectRuntime) -> tuple[str, ...]:
+        """ME-25 상태 요약에 넣을 최근 용어. 읽지 못해도 턴은 간다."""
+        if sub.glossary is None:
+            return ()
+        try:
+            return tuple(await asyncio.to_thread(sub.glossary.recent, GLOSSARY_RECENT_N))
+        except Exception:
+            log.warning("용어집을 읽지 못해 없이 진행", exc_info=True)
+            return ()
+
+    # ---------------------------------------------------------------- 용어 뜻 (SV-17)
+
+    async def term(self, sub: SubjectRuntime, term: str, context: Optional[str]) -> dict[str, Any]:
+        """SV-17 사이클 상태, seq, 과목 잠금을 건드리지 않는다. 용어집에 있으면 AI 없이 돌려준다."""
+        term = term.strip()
+        lim = sub.cfg.limits
+        if not term or len(term) > lim.term_chars:
+            raise ApiError(E_BAD_INPUT, f"term은 1자 이상 {lim.term_chars}자 이하여야 함")
+        if context is not None and len(context) > TERM_CONTEXT_MAX:
+            raise ApiError(E_BAD_INPUT, f"context는 {TERM_CONTEXT_MAX}자 이하여야 함")
+        gl = sub.glossary
+        if gl is not None:
+            hit = await asyncio.to_thread(gl.lookup, term)
+            if hit is not None:
+                return {"term": term, "meaning": hit["meaning"], "cached": True}
+        state = sub.state
+        ch = state.challenge
+        units = tuple(
+            dict.fromkeys(
+                ([ch.text] if ch is not None and ch.kind in ("unit", "warmup") else [])
+                + ([ch.card_key] if ch is not None and ch.card_key else [])
+                + list(ch.uses if ch is not None else ())
+            )
+        )
+        vctx = ValidateCtx(cfg=sub.cfg, area_current=state.area_current, current_units=units)
+        pctx = PromptCtx(
+            cfg=sub.cfg,
+            term_text=term,
+            term_context=context,
+            glossary_recent=await self._glossary_recent(sub),
+        )
+        retry: Optional[str] = None
+        for _ in range(sub.cfg.ai.max_attempts):
+            prompt = build(AiRole.TERM, state, replace(pctx, retry_reason=retry))
+            reply = await self.ai.call(
+                AiRole.TERM.value,
+                prompt,
+                model=sub.cfg.ai.model_turn,
+                effort=sub.cfg.ai.effort_turn,
+                timeout_s=sub.cfg.ai.timeout_s,
+            )
+            if not reply.ok:
+                retry = "ai_call_failed"
+                continue
+            res = parse(AiRole.TERM, reply.text, vctx)
+            if isinstance(res, Ok):
+                meaning = res.data["meaning"]
+                if gl is not None:
+                    try:
+                        await asyncio.to_thread(gl.store, term, meaning)
+                    except OSError:
+                        log.warning("용어집에 쓰지 못함", exc_info=True)
+                return {"term": term, "meaning": meaning, "cached": False}
+            retry = res.reason
+        # 기본 문구로 끝나면 용어집에 넣지 않는다.
+        return {
+            "term": term,
+            "meaning": sub.cfg.prompts.get("fallback") or DEFAULT_FALLBACK,
+            "cached": False,
+        }
 
     @staticmethod
     async def _reference(sub: SubjectRuntime, role: AiRole, ch: Optional[Challenge]) -> Optional[str]:

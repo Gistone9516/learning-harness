@@ -46,7 +46,11 @@ DEFAULTS: dict[str, Any] = {
     # IF-20
     "limits": {
         "unit_chars": 120,
-        "note_chars": 80,
+        "good_chars": 60,
+        "look_chars": 60,
+        "term_chars": 24,
+        "terms_max": 3,
+        "meaning_chars": 80,
         "goal_chars": 160,
         "question_chars": 160,
         "hint_chars": 120,

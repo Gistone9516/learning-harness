@@ -101,6 +101,7 @@ def _present(
         area_current=area_current,
         hint_rung=HINT_NONE,
         hint_text=None,
+        hint_terms=(),
         disputed=False,
         runs=(),
         last_verdict=None,
@@ -139,7 +140,12 @@ def _err(code: str) -> _Plan:
 
 
 def _verdict_of(result: Mapping[str, Any]) -> VerdictReply:
-    return VerdictReply(Verdict(result["verdict"]), result["note"])
+    return VerdictReply(
+        Verdict(result["verdict"]),
+        result["good"],
+        result.get("look"),
+        tuple(result.get("terms", ())),
+    )
 
 
 def _next_allowed(state: CycleState) -> bool:
@@ -154,7 +160,8 @@ def _next_allowed(state: CycleState) -> bool:
         return state.last_verdict is not None or revealed
     if p in _EXPLAIN_PHASES:
         v = state.last_verdict
-        return (v is not None and v.verdict in (Verdict.CORRECT, Verdict.HOLD)) or revealed
+        # CO-4 partial에서도 넘어갈 수 있다. wrong만 막힌다.
+        return (v is not None and v.verdict is not Verdict.WRONG) or revealed
     return False
 
 
@@ -335,7 +342,14 @@ def _plan_hint(state: CycleState) -> _Plan:
         return _err(E_PHASE)
 
     def apply(result, _c):
-        return _Outcome(replace(state, hint_rung=state.hint_rung + 1, hint_text=result["hint"]))
+        return _Outcome(
+            replace(
+                state,
+                hint_rung=state.hint_rung + 1,
+                hint_text=result["hint"],
+                hint_terms=tuple(result.get("terms", ())),
+            )
+        )
 
     return _Plan(role=AiRole.HINT, apply=apply)
 
@@ -347,7 +361,7 @@ def _plan_reveal(state: CycleState) -> _Plan:
         return _err(E_PHASE)
 
     def apply(result, _c):
-        return _Outcome(replace(state, hint_rung=HINT_REVEALED, hint_text=result["answer"]))
+        return _Outcome(replace(state, hint_rung=HINT_REVEALED, hint_text=result["answer"], hint_terms=()))
 
     return _Plan(role=AiRole.REVEAL, apply=apply)
 
@@ -460,6 +474,7 @@ def _accept(
         verdict_before=out.verdict_before,
         hint_rung=new.hint_rung,
         hint_text=new.hint_text,
+        hint_terms=new.hint_terms,
         disputed=new.disputed,
         prediction=new.prediction,
         check=out.check,

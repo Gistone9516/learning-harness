@@ -53,7 +53,7 @@ def rec(
         challenge=challenge,
         learner_text=learner,
         runs=(),
-        verdict=VerdictReply(Verdict(verdict), "note") if verdict else None,
+        verdict=VerdictReply(Verdict(verdict), "good", None) if verdict else None,
         verdict_before=VerdictReply(Verdict(verdict_before), "old") if verdict_before else None,
         hint_rung=hint_rung,
         hint_text=None,

@@ -91,6 +91,7 @@ def recover_state(
         notice=notice,
         hint_rung=last.hint_rung,
         hint_text=last.hint_text,
+        hint_terms=last.hint_terms,
         disputed=last.disputed,
         runs=(),
         areas=tuple(AreaStatus(a.id, a.label, sel.area_done(cards, a.id, cfg)) for a in cfg.areas),

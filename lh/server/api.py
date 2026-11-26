@@ -85,6 +85,24 @@ async def act(request: web.Request) -> web.Response:
     return web.json_response(await ctx.engine.act(sub, seq, action, text))
 
 
+async def term(request: web.Request) -> web.Response:
+    """SV-17 용어 뜻. 사이클 상태를 바꾸지 않는다."""
+    ctx = request.app[CTX_KEY]
+    sub = lookup(ctx, request.match_info["id"])
+    try:
+        body = await request.json()
+    except ValueError:
+        raise ApiError(E_BAD_INPUT, "JSON 본문을 읽을 수 없음") from None
+    if not isinstance(body, dict):
+        raise ApiError(E_BAD_INPUT, "본문이 객체가 아님")
+    t, c = body.get("term"), body.get("context")
+    if not isinstance(t, str):
+        raise ApiError(E_BAD_INPUT, "term이 문자열이 아님")
+    if c is not None and not isinstance(c, str):
+        raise ApiError(E_BAD_INPUT, "context가 문자열이 아님")
+    return web.json_response(await ctx.engine.term(sub, t, c))
+
+
 def static_handler(root: Path) -> Callable[[web.Request], Awaitable[web.StreamResponse]]:
     """SV-3 빌드된 화면을 같은 서버가 내려준다. 없는 경로는 index.html로 돌려 화면 라우팅이 이어지게 한다."""
     base = root.resolve()
@@ -110,5 +128,6 @@ def add_routes(app: web.Application, static: Optional[Path]) -> None:
     app.router.add_get("/api/subjects", subjects)
     app.router.add_get("/api/s/{id}/state", get_state)
     app.router.add_post("/api/s/{id}/act", act)
+    app.router.add_post("/api/s/{id}/term", term)
     if static is not None:
         app.router.add_get("/{tail:.*}", static_handler(static))

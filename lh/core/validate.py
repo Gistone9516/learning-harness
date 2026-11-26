@@ -16,18 +16,23 @@ OUTSIDE_TEXT_MAX = 40  # CO-8 JSON 바깥에 허용하는 공백 아닌 글자 �
 # 역할별 필수 키와 타입 (IF-14). "str", "list", "str_or_null" 세 가지만 쓴다.
 SCHEMAS: dict[AiRole, dict[str, str]] = {
     AiRole.UNIT: {"unit": "str", "area": "str"},
-    AiRole.VERDICT: {"verdict": "str", "note": "str"},
+    AiRole.VERDICT: {"verdict": "str", "good": "str", "look": "str_or_null", "terms": "list"},
     AiRole.GOAL: {"goal": "str", "uses": "list"},
     AiRole.WHY: {"question": "str"},
-    AiRole.HINT: {"hint": "str"},
+    AiRole.HINT: {"hint": "str", "terms": "list"},
     AiRole.REVEAL: {"answer": "str"},
     AiRole.CARD: {"gist": "str", "missing": "str_or_null"},
+    AiRole.TERM: {"meaning": "str"},
 }
 
 # 문자열 필드가 받는 길이 상한의 limits 키 (IF-20). 여기 없는 필드는 줄바꿈만 막는다.
 _LIMIT_KEY: dict[tuple[AiRole, str], str] = {
     (AiRole.UNIT, "unit"): "unit_chars",
-    (AiRole.VERDICT, "note"): "note_chars",
+    (AiRole.VERDICT, "good"): "good_chars",
+    (AiRole.VERDICT, "look"): "look_chars",
+    (AiRole.VERDICT, "terms"): "term_chars",
+    (AiRole.HINT, "terms"): "term_chars",
+    (AiRole.TERM, "meaning"): "meaning_chars",
     (AiRole.GOAL, "goal"): "goal_chars",
     (AiRole.GOAL, "uses"): "unit_chars",
     (AiRole.WHY, "question"): "question_chars",
@@ -44,6 +49,8 @@ _NON_EMPTY = {
     (AiRole.WHY, "question"),
     (AiRole.HINT, "hint"),
     (AiRole.REVEAL, "answer"),
+    (AiRole.VERDICT, "good"),
+    (AiRole.TERM, "meaning"),
 }
 
 
@@ -69,6 +76,8 @@ class ValidateCtx:
     known_unit_keys: tuple[str, ...] = ()
     # CO-16 VM에 물은 결과. 묻지 않았으면 None
     unit_exists: Optional[bool] = None
+    # CO-14b term 역할일 때 현재 과제의 단위 문자열들
+    current_units: tuple[str, ...] = ()
 
 
 Result = Union[Ok, Reject]
@@ -139,14 +148,22 @@ def _token_positions(text: str, tokens: set[str]) -> list[tuple[int, int, str]]:
     return found
 
 
-def _check_sentence(text: str, ctx: ValidateCtx) -> Optional[str]:
-    """CO-12 goal, why, hint 문장."""
+def _check_marks(text: str) -> Optional[str]:
+    """CO-12 백틱, 줄머리 "$ ", 줄 맨 앞 #. CO-14의 good과 look에도 같이 쓴다."""
     if "`" in text:
         return "backtick_not_allowed"
     if _DOLLAR.search(text):
         return "shell_prompt_not_allowed"
     if _HASH_LINE.search(text):
         return "hash_line_not_allowed"
+    return None
+
+
+def _check_sentence(text: str, ctx: ValidateCtx) -> Optional[str]:
+    """CO-12 goal, why, hint 문장."""
+    bad = _check_marks(text)
+    if bad:
+        return bad
 
     allowed_tokens = _first_tokens(ctx.allowed_keys)
     known_tokens = _first_tokens(ctx.known_unit_keys) | allowed_tokens
@@ -159,6 +176,18 @@ def _check_sentence(text: str, ctx: ValidateCtx) -> Optional[str]:
     for (_s1, e1, _t1), (s2, _e2, _t2) in zip(hits, hits[1:]):
         if _CONNECTOR.search(text[e1:s2]):
             return "chained_units_not_allowed"
+    return None
+
+
+def _check_terms(terms: list[str], text: str, cfg: SubjectConfig) -> Optional[str]:
+    """CO-14a 용어는 terms_max개 이하이고 각각 같은 응답의 문장 안에 글자 그대로 나와야 한다."""
+    if len(terms) > cfg.limits.terms_max:
+        return f"too_many_terms (max {cfg.limits.terms_max})"
+    for t in terms:
+        if not t.strip():
+            return "empty:terms"
+        if t not in text:
+            return f"term_not_in_text:{t}"
     return None
 
 
@@ -231,6 +260,11 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
         bad = _check_sentence(data[key], ctx)
         if bad:
             return Reject(bad)
+        if role is AiRole.HINT:
+            # CO-14a
+            bad = _check_terms(data["terms"], data["hint"], cfg)
+            if bad:
+                return Reject(bad)
         if role is AiRole.GOAL:
             # CO-13
             uses = [normalize_unit(u) for u in data["uses"]]
@@ -243,6 +277,25 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
         # CO-14
         if data["verdict"] not in {v.value for v in Verdict}:
             return Reject(f"bad_verdict:{data['verdict']}")
-        if data["verdict"] != Verdict.CORRECT.value and not data["note"].strip():
-            return Reject("empty_note")
+        # CO-14 good은 언제나 있고 look은 correct일 때만 비어도 된다.
+        if data["verdict"] != Verdict.CORRECT.value and (data["look"] is None or not data["look"].strip()):
+            return Reject("empty:look")
+        for key in ("good", "look"):
+            text = data[key]
+            if text is None:
+                continue
+            bad = _check_marks(text)
+            if bad:
+                return Reject(bad)
+        # CO-14a
+        joined = data["good"] + " " + (data["look"] or "")
+        bad = _check_terms(data["terms"], joined, cfg)
+        if bad:
+            return Reject(bad)
+    elif role is AiRole.TERM:
+        # CO-14b 지금 단위가 용어 뜻에 그대로 들어가면 답이 새는 것이다.
+        for cur in ctx.current_units:
+            cur = cur.strip()
+            if cur and re.search(r"(?<![\w-])" + re.escape(cur) + r"(?![\w-])", data["meaning"]):
+                return Reject("meaning_contains_current_unit")
     return Ok(data)

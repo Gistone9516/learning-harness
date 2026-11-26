@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from lh.core.defaults import ConfigError, load_config
 from lh.core.types import Card, CycleState, SubjectConfig, TurnRecord, VmState
+from lh.memory.glossary import Glossary
 from lh.memory.cards import CardStore
 from lh.memory.cycle import load_or_recover, write_cycle
 from lh.memory.embed import SharedEmbedder
@@ -163,6 +164,7 @@ async def open_subject(
         state=fixed,
         vm=vm_factory(cfg, folder),
         lock_file=lock,
+        glossary=Glossary(paths.glossary),
     )
     if rebuilt:
         on_rebuilt(sid, rebuilt, records)

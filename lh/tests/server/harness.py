@@ -31,15 +31,15 @@ SCRIPTS: dict[str, list[str]] = {
         '{"unit": "gamma three", "area": "a2"}',
     ],
     "verdict": [
-        '{"verdict": "partial", "note": "almost"}',
-        '{"verdict": "correct", "note": ""}',
-        '{"verdict": "correct", "note": ""}',
-        '{"verdict": "correct", "note": ""}',
-        '{"verdict": "correct", "note": ""}',
+        '{"verdict": "partial", "good": "you saw the output", "look": "how about the second column", "terms": []}',
+        '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}',
+        '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}',
+        '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}',
+        '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}',
     ],
     "goal": ['{"goal": "do both things together", "uses": ["alpha one", "beta two"]}'],
     "why": ['{"question": "why did that work"}'],
-    "hint": ['{"hint": "think about alpha again"}', '{"hint": "second hint"}'],
+    "hint": ['{"hint": "think about alpha again", "terms": []}', '{"hint": "second hint", "terms": []}'],
     "reveal": ['{"answer": "the answer"}'],
     "card": ['{"gist": "learner grasps it", "missing": "one detail"}'],
 }
@@ -250,6 +250,14 @@ class Harness:
         assert self.client is not None
         body = raw if raw is not None else {"seq": seq, "action": action, **({} if text is None else {"text": text})}
         r = await self.client.post(f"/api/s/{name}/act", json=body, headers=AUTH)
+        return r.status, await r.json()
+
+    async def term(self, term: Any, context: Any = None, name: str = "subj") -> tuple[int, Any]:
+        assert self.client is not None
+        body: dict[str, Any] = {"term": term}
+        if context is not None:
+            body["context"] = context
+        r = await self.client.post(f"/api/s/{name}/term", json=body, headers=AUTH)
         return r.status, await r.json()
 
     async def ws(self, name: str = "subj", auth: bool = True, token: str = TOKEN) -> Probe:

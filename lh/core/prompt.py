@@ -14,15 +14,23 @@ from .types import AiRole, CycleState, Phase, SubjectConfig, VerdictReply
 
 VARIABLE_MARK = "=== VARIABLE ==="
 
+# ME-25 상태 요약에 싣는 용어 수
+GLOSSARY_RECENT_N = 20
+
 _BASE_PATH = Path(__file__).with_name("prompts") / "base.txt"
 
 # 2번 출력 계약. 키 순서와 타입은 SoT IF-14와 같다.
 _CONTRACT = (
     ("unit", '{"unit": str, "area": str}', "unit_chars"),
-    ("verdict", '{"verdict": "correct"|"partial"|"wrong"|"hold", "note": str}', "note_chars"),
+    (
+        "verdict",
+        '{"verdict": "correct"|"partial"|"wrong"|"hold", "good": str, "look": str|null, "terms": str[]}',
+        "good_chars",
+    ),
     ("goal", '{"goal": str, "uses": str[]}', "goal_chars"),
     ("why", '{"question": str}', "question_chars"),
-    ("hint", '{"hint": str}', "hint_chars"),
+    ("hint", '{"hint": str, "terms": str[]}', "hint_chars"),
+    ("term", '{"meaning": str}', "meaning_chars"),
     ("reveal", '{"answer": str}', "answer_chars"),
     ("card", '{"gist": str, "missing": str|null}', "gist_chars"),
 )
@@ -34,7 +42,10 @@ _HOLD_RULE = (
 
 # 역할 지시 한 줄 (CO-17 8번). 과목 문구는 3번에 있고 여기에는 키트 공통 지시만 둔다.
 _INSTRUCTION: dict[str, str] = {
-    "unit": "Role unit: propose the next single executable unit for the current area.",
+    "unit": (
+        "Role unit: propose the next single executable unit for the current area. "
+        "The more terms the learner has asked about, the easier the unit should be."
+    ),
     "verdict": (
         "Role verdict: judge the learner's explanation against the run output and the "
         "reference material. " + _HOLD_RULE
@@ -53,8 +64,13 @@ _INSTRUCTION: dict[str, str] = {
     ),
     "why": "Role why: ask one short question about why the combined units worked.",
     "hint": "Role hint: give the next indirect hint for the current challenge.",
+    "term": (
+        "Role term: explain only the term in <term> in one plain sentence for a beginner. "
+        "<context> shows where the learner saw it. Do not describe what the current unit does."
+    ),
     "reveal": "Role reveal: give the answer to the current challenge.",
-    "card": "Role card: summarize the learner's understanding as gist and list what is missing.",
+    "card": "Role card: summarize the learner's understanding as gist and list what is missing, "
+        "using the verdict look in the history as the basis.",
 }
 
 
@@ -71,6 +87,11 @@ class PromptCtx:
     reference: Optional[str] = None
     dispute_text: Optional[str] = None
     retry_reason: Optional[str] = None
+    # ME-25 학습자가 뜻을 물어본 용어, 최근 순
+    glossary_recent: tuple[str, ...] = ()
+    # term 역할 입력 (CO-17 8번)
+    term_text: Optional[str] = None
+    term_context: Optional[str] = None
 
 
 @lru_cache(maxsize=1)
@@ -85,6 +106,10 @@ def build_prefix(cfg: SubjectConfig) -> str:
         contract.append(f"- {role}: {shape} (max {getattr(cfg.limits, limit)})")
     contract.append(
         f"- unit and uses items: max {cfg.limits.unit_chars}; missing: max {cfg.limits.missing_chars}"
+    )
+    contract.append(
+        f"- verdict look: max {cfg.limits.look_chars}; terms: at most {cfg.limits.terms_max} items, "
+        f"each max {cfg.limits.term_chars}"
     )
 
     subject = [f"Learner language: {cfg.language}", f"Persona: {cfg.persona}"]
@@ -108,12 +133,20 @@ def _state_summary(state: CycleState, ctx: PromptCtx) -> str:
         f"Hint rung: {state.hint_rung}",
     ]
     if ctx.verdict_history:
-        hist = "; ".join(f"{v.verdict.value}: {v.note}" for v in ctx.verdict_history)
+        hist = "; ".join(
+            f"{v.verdict.value}: {v.good}" + (f" / look: {v.look}" if v.look else "")
+            for v in ctx.verdict_history
+        )
         lines.append(f"Verdict history for this challenge: {hist}")
     else:
         lines.append("Verdict history for this challenge: none")
     lines.append("Allowed keys: " + (" | ".join(ctx.allowed_keys) if ctx.allowed_keys else "none"))
     lines.append(f"Review pick: {ctx.review_pick if ctx.review_pick else 'none'}")
+    # CO-17 7번 학습자가 뜻을 물어본 용어. 길수록 unit 역할은 쉬운 단위를 고른다.
+    lines.append(
+        "Terms the learner asked about: "
+        + (", ".join(ctx.glossary_recent[:GLOSSARY_RECENT_N]) if ctx.glossary_recent else "none")
+    )
     return "\n".join(lines)
 
 
@@ -139,6 +172,10 @@ def _input(state: CycleState, ctx: PromptCtx) -> str:
         parts.append(f"<prediction>{state.prediction}</prediction>")
     if ctx.dispute_text is not None:
         parts.append(f"<dispute>{ctx.dispute_text}</dispute>")
+    if ctx.term_text is not None:
+        parts.append(f"<term>{ctx.term_text}</term>")
+    if ctx.term_context:
+        parts.append(f"<context>{ctx.term_context}</context>")
     return "\n".join(parts)
 
 

@@ -34,28 +34,29 @@ def reject(role, raw, c=None):
 
 def test_ok_for_every_role():
     assert isinstance(parse(AiRole.UNIT, j(unit="new1 a", area="a1"), ctx()), Ok)
-    assert isinstance(parse(AiRole.VERDICT, j(verdict="hold", note="n"), ctx()), Ok)
+    assert isinstance(parse(AiRole.VERDICT, j(verdict="hold", good="g", look="l", terms=[]), ctx()), Ok)
     assert isinstance(parse(AiRole.GOAL, j(goal="make it work", uses=["u1", "u2 -x"]), ctx()), Ok)
     assert isinstance(parse(AiRole.WHY, j(question="why?"), ctx()), Ok)
-    assert isinstance(parse(AiRole.HINT, j(hint="think"), ctx()), Ok)
+    assert isinstance(parse(AiRole.HINT, j(hint="think", terms=[]), ctx()), Ok)
     assert isinstance(parse(AiRole.REVEAL, j(answer="x y"), ctx()), Ok)
     assert isinstance(parse(AiRole.CARD, j(gist="g", missing=None), ctx()), Ok)
+    assert isinstance(parse(AiRole.TERM, j(meaning="a plain meaning"), ctx()), Ok)
 
 
 # CO-8
 def test_CO_8_takes_first_balanced_object_with_small_surroundings():
-    raw = "ok: " + j(hint="a {brace} inside") + " thanks"
+    raw = "ok: " + j(hint="a {brace} inside", terms=[]) + " thanks"
     r = parse(AiRole.HINT, raw, ctx())
     assert isinstance(r, Ok) and r.data["hint"] == "a {brace} inside"
 
 
 def test_CO_8_rejects_long_text_around_json():
-    assert reject(AiRole.HINT, "x" * 41 + j(hint="a")).startswith("text_outside_json")
-    assert reject(AiRole.HINT, j(hint="a") + " trailing" * 8).startswith("text_outside_json")
+    assert reject(AiRole.HINT, "x" * 41 + j(hint="a", terms=[])).startswith("text_outside_json")
+    assert reject(AiRole.HINT, j(hint="a", terms=[]) + " trailing" * 8).startswith("text_outside_json")
 
 
 def test_CO_8_exactly_forty_outside_chars_is_allowed():
-    assert isinstance(parse(AiRole.HINT, "x" * 40 + j(hint="a"), ctx()), Ok)
+    assert isinstance(parse(AiRole.HINT, "x" * 40 + j(hint="a", terms=[]), ctx()), Ok)
 
 
 def test_CO_8_rejects_missing_or_unbalanced_or_invalid_json():
@@ -70,17 +71,17 @@ def test_CO_9_rejects_missing_key_wrong_type_and_extra_key():
     assert reject(AiRole.UNIT, j(unit=3, area="a1")) == "wrong_type:unit"
     assert reject(AiRole.GOAL, j(goal="g", uses="u1")) == "wrong_type:uses"
     assert reject(AiRole.GOAL, j(goal="g", uses=["u1", 2])) == "wrong_type:uses"
-    assert reject(AiRole.HINT, j(hint="h", extra=1)) == "extra_key:extra"
+    assert reject(AiRole.HINT, j(hint="h", terms=[], extra=1)) == "extra_key:extra"
     assert reject(AiRole.CARD, j(gist="g")) == "missing_key:missing"
     assert reject(AiRole.CARD, j(gist="g", missing=3)) == "wrong_type:missing"
 
 
 # CO-10
 def test_CO_10_rejects_newline_and_over_limit():
-    assert reject(AiRole.HINT, '{"hint": "a\\nb"}') == "newline_in:hint"
-    assert reject(AiRole.HINT, j(hint="a" * 121)).startswith("too_long:hint")
-    assert isinstance(parse(AiRole.HINT, j(hint="a" * 120), ctx()), Ok)
-    assert reject(AiRole.VERDICT, j(verdict="wrong", note="n" * 81)).startswith("too_long:note")
+    assert reject(AiRole.HINT, '{"hint": "a\\nb", "terms": []}') == "newline_in:hint"
+    assert reject(AiRole.HINT, j(hint="a" * 121, terms=[])).startswith("too_long:hint")
+    assert isinstance(parse(AiRole.HINT, j(hint="a" * 120, terms=[]), ctx()), Ok)
+    assert reject(AiRole.VERDICT, j(verdict="wrong", good="n" * 61, look="l", terms=[])).startswith("too_long:good")
     assert reject(AiRole.GOAL, j(goal="g", uses=["u1", "u2\n"])) == "newline_in:uses"
     assert reject(AiRole.GOAL, j(goal="g", uses=["u1", "q" * 121])).startswith("too_long:uses")
     assert reject(AiRole.CARD, j(gist="g" * 301, missing=None)).startswith("too_long:gist")
@@ -89,7 +90,7 @@ def test_CO_10_rejects_newline_and_over_limit():
 
 def test_CO_10_limits_follow_config():
     c = ctx(cfg=make_cfg(limits={"hint_chars": 5}))
-    assert reject(AiRole.HINT, j(hint="abcdef"), c).startswith("too_long:hint")
+    assert reject(AiRole.HINT, j(hint="abcdef", terms=[]), c).startswith("too_long:hint")
 
 
 # CO-11
@@ -105,7 +106,7 @@ def test_CO_11_unit_pattern_deny_area_and_verified():
 # CO-12
 def test_CO_12_backtick_dollar_hash():
     for role, key in [(AiRole.GOAL, "goal"), (AiRole.WHY, "question"), (AiRole.HINT, "hint")]:
-        extra = {"uses": ["u1", "u2 -x"]} if role is AiRole.GOAL else {}
+        extra = {"uses": ["u1", "u2 -x"]} if role is AiRole.GOAL else ({"terms": []} if role is AiRole.HINT else {})
         assert reject(role, j(**{key: "try `x`"}, **extra)) == "backtick_not_allowed"
         assert reject(role, j(**{key: "$ run it"}, **extra)) == "shell_prompt_not_allowed"
         assert reject(role, j(**{key: "so then $ run"}, **extra)) == "shell_prompt_not_allowed"
@@ -113,20 +114,20 @@ def test_CO_12_backtick_dollar_hash():
 
 
 def test_CO_12_foreign_unit_token_rejected_but_allowed_first_token_is_fine():
-    assert reject(AiRole.HINT, j(hint="think about zed")) == "foreign_unit_token:zed"
-    assert isinstance(parse(AiRole.HINT, j(hint="think about u1 and u2"), ctx()), Ok)
+    assert reject(AiRole.HINT, j(hint="think about zed", terms=[])) == "foreign_unit_token:zed"
+    assert isinstance(parse(AiRole.HINT, j(hint="think about u1 and u2", terms=[]), ctx()), Ok)
     # 허용 키와 첫 토큰이 같은 단위는 허용 밖으로 보지 않는다
     c = ctx(known_unit_keys=("u1", "u1 other"))
-    assert isinstance(parse(AiRole.HINT, j(hint="use u1 here"), c), Ok)
+    assert isinstance(parse(AiRole.HINT, j(hint="use u1 here", terms=[]), c), Ok)
     # 단어의 일부는 걸리지 않는다
-    assert isinstance(parse(AiRole.HINT, j(hint="zedlike words"), ctx()), Ok)
+    assert isinstance(parse(AiRole.HINT, j(hint="zedlike words", terms=[]), ctx()), Ok)
 
 
 def test_CO_12_chained_unit_tokens_rejected():
-    assert reject(AiRole.HINT, j(hint="run u1 | u2 now")) == "chained_units_not_allowed"
-    assert reject(AiRole.HINT, j(hint="u1 && u2")) == "chained_units_not_allowed"
-    assert reject(AiRole.HINT, j(hint="u1 ; u2")) == "chained_units_not_allowed"
-    assert isinstance(parse(AiRole.HINT, j(hint="u1 then u2"), ctx()), Ok)
+    assert reject(AiRole.HINT, j(hint="run u1 | u2 now", terms=[])) == "chained_units_not_allowed"
+    assert reject(AiRole.HINT, j(hint="u1 && u2", terms=[])) == "chained_units_not_allowed"
+    assert reject(AiRole.HINT, j(hint="u1 ; u2", terms=[])) == "chained_units_not_allowed"
+    assert isinstance(parse(AiRole.HINT, j(hint="u1 then u2", terms=[]), ctx()), Ok)
 
 
 # CO-13
@@ -138,10 +139,42 @@ def test_CO_13_uses_must_be_allowed_and_two_or_more():
 
 
 # CO-14
-def test_CO_14_verdict_value_and_note():
-    assert reject(AiRole.VERDICT, j(verdict="great", note="n")) == "bad_verdict:great"
-    assert reject(AiRole.VERDICT, j(verdict="wrong", note="")) == "empty_note"
-    assert isinstance(parse(AiRole.VERDICT, j(verdict="correct", note=""), ctx()), Ok)
+def v(**kw):
+    base = dict(verdict="wrong", good="g", look="l", terms=[])
+    base.update(kw)
+    return j(**base)
+
+
+def test_CO_14_verdict_value_good_and_look():
+    assert reject(AiRole.VERDICT, v(verdict="great")) == "bad_verdict:great"
+    assert reject(AiRole.VERDICT, v(good="")) == "empty:good"
+    assert reject(AiRole.VERDICT, v(look=None)) == "empty:look"
+    assert reject(AiRole.VERDICT, v(look="l" * 61)).startswith("too_long:look")
+    assert isinstance(parse(AiRole.VERDICT, v(verdict="correct", look=None), ctx()), Ok)
+    assert reject(AiRole.VERDICT, '{"verdict": "correct", "note": "n"}').startswith("missing_key")
+
+
+def test_CO_14_good_and_look_obey_co12_marks():
+    assert reject(AiRole.VERDICT, v(good="use `ls`")) == "backtick_not_allowed"
+    assert reject(AiRole.VERDICT, v(look="try $ ls")) == "shell_prompt_not_allowed"
+
+
+def test_CO_14a_terms_limit_and_must_appear_in_text():
+    assert isinstance(parse(AiRole.VERDICT, v(good="the flag was seen", terms=["flag"]), ctx()), Ok)
+    assert isinstance(parse(AiRole.VERDICT, v(look="see the flag", terms=["flag"]), ctx()), Ok)
+    assert reject(AiRole.VERDICT, v(terms=["absent"])) == "term_not_in_text:absent"
+    assert reject(AiRole.VERDICT, v(good="a b c d", look="x", terms=["a", "b", "c", "d"])).startswith("too_many_terms")
+    assert reject(AiRole.VERDICT, v(terms=["t" * 25])).startswith("too_long:terms")
+    assert reject(AiRole.HINT, j(hint="see the flag", terms=["nope"])) == "term_not_in_text:nope"
+    assert isinstance(parse(AiRole.HINT, j(hint="see the flag", terms=["flag"]), ctx()), Ok)
+
+
+def test_CO_14b_term_meaning_rules():
+    assert reject(AiRole.TERM, j(meaning="")) == "empty:meaning"
+    assert reject(AiRole.TERM, j(meaning="m" * 81)).startswith("too_long:meaning")
+    c = ctx(current_units=("ip addr",))
+    assert reject(AiRole.TERM, j(meaning="it is what ip addr prints"), c) == "meaning_contains_current_unit"
+    assert isinstance(parse(AiRole.TERM, j(meaning="a network address"), c), Ok)
 
 
 # CO-15
@@ -167,5 +200,5 @@ def test_CO_16_exists_check(exists, check, ok):
 
 
 def test_reject_reasons_are_single_line():
-    for raw in ['{"hint": "a\\nb"}', "nothing", j(hint="`x`")]:
+    for raw in ['{"hint": "a\\nb", "terms": []}', "nothing", j(hint="`x`", terms=[])]:
         assert "\n" not in reject(AiRole.HINT, raw)

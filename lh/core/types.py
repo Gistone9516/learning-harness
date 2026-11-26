@@ -76,6 +76,7 @@ class AiRole(str, Enum):
     HINT = "hint"
     REVEAL = "reveal"
     CARD = "card"
+    TERM = "term"
 
 
 # 이벤트에서만 쓰는 값. Action에 없는 두 가지다.
@@ -200,15 +201,32 @@ class Challenge:
 
 @dataclass(frozen=True)
 class VerdictReply:
+    """IF-13a 판정. 한 줄 note를 good, look, terms로 나눴다."""
+
     verdict: Verdict
-    note: str
+    good: str
+    look: Optional[str] = None
+    terms: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return {"verdict": self.verdict.value, "note": self.note}
+        return {
+            "verdict": self.verdict.value,
+            "good": self.good,
+            "look": self.look,
+            "terms": list(self.terms),
+        }
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "VerdictReply":
-        return cls(verdict=Verdict(d["verdict"]), note=d["note"])
+        # 옛 기록은 note 한 칸이다. good으로 옮기고 look과 terms는 비운다.
+        if "good" not in d and "note" in d:
+            return cls(verdict=Verdict(d["verdict"]), good=d["note"], look=None, terms=())
+        return cls(
+            verdict=Verdict(d["verdict"]),
+            good=d["good"],
+            look=d.get("look"),
+            terms=tuple(d.get("terms") or ()),
+        )
 
 
 @dataclass(frozen=True)
@@ -280,6 +298,8 @@ class CycleState:
     busy: bool
     fallback: Optional[str]
     vm: VmState
+    # IF-13 힌트 문장 안에서 누를 수 있는 용어
+    hint_terms: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -294,6 +314,7 @@ class CycleState:
             "notice": self.notice,
             "hint_rung": self.hint_rung,
             "hint_text": self.hint_text,
+            "hint_terms": list(self.hint_terms),
             "disputed": self.disputed,
             "runs": [r.to_dict() for r in self.runs],
             "areas": [a.to_dict() for a in self.areas],
@@ -322,6 +343,7 @@ class CycleState:
             notice=d.get("notice"),
             hint_rung=rung,
             hint_text=d.get("hint_text"),
+            hint_terms=tuple(d.get("hint_terms") or ()),
             disputed=bool(d.get("disputed", False)),
             runs=tuple(RunRecord.from_dict(r) for r in d.get("runs", [])),
             areas=tuple(AreaStatus.from_dict(a) for a in d.get("areas", [])),
@@ -353,6 +375,8 @@ class TurnRecord:
     prediction: Optional[str]
     check: Optional[CheckResult]
     ai: tuple[AiMeta, ...]
+    # 힌트 문장 안의 누를 수 있는 용어. 옛 기록에는 없다.
+    hint_terms: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -370,6 +394,7 @@ class TurnRecord:
             "verdict_before": self.verdict_before.to_dict() if self.verdict_before else None,
             "hint_rung": self.hint_rung,
             "hint_text": self.hint_text,
+            "hint_terms": list(self.hint_terms),
             "disputed": self.disputed,
             "prediction": self.prediction,
             "check": self.check.to_dict() if self.check else None,
@@ -397,6 +422,7 @@ class TurnRecord:
             verdict_before=VerdictReply.from_dict(vb) if vb else None,
             hint_rung=int(d.get("hint_rung", 0)),
             hint_text=d.get("hint_text"),
+            hint_terms=tuple(d.get("hint_terms") or ()),
             disputed=bool(d.get("disputed", False)),
             prediction=d.get("prediction"),
             check=CheckResult.from_dict(ck) if ck else None,
@@ -485,7 +511,11 @@ class AiConfig:
 @dataclass(frozen=True)
 class LimitsConfig:
     unit_chars: int
-    note_chars: int
+    good_chars: int
+    look_chars: int
+    term_chars: int
+    terms_max: int
+    meaning_chars: int
     goal_chars: int
     question_chars: int
     hint_chars: int

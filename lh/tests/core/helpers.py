@@ -88,7 +88,7 @@ def state_in(
         phase=phase,
         challenge=Challenge(kind, text, card_key, area),
         area_current=area,
-        last_verdict=VerdictReply(verdict, "note") if verdict else None,
+        last_verdict=VerdictReply(verdict, "good", None if verdict is Verdict.CORRECT else "look") if verdict else None,
         hint_rung=rung,
         runs=(run(),) if runs else (),
         disputed=disputed,
@@ -142,5 +142,7 @@ def step_first(state: CycleState, action: str, ctx: StepCtx, text: Optional[str]
     return step(state, Event(action=action, text=text), ctx)
 
 
-def verdict_result(v: str, note: str = "n") -> dict[str, Any]:
-    return {"verdict": v, "note": note}
+def verdict_result(v: str, good: str = "g", look: Optional[str] = "l", terms: tuple = ()) -> dict[str, Any]:
+    if v == "correct" and look == "l":
+        look = None
+    return {"verdict": v, "good": good, "look": look, "terms": list(terms)}

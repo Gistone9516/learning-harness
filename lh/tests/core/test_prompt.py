@@ -45,14 +45,14 @@ def test_CO_17_variable_section_order():
         learner_text="L",
         reference="REF",
         retry_reason="REASON",
-        verdict_history=(VerdictReply(Verdict.WRONG, "nope"),),
+        verdict_history=(VerdictReply(Verdict.WRONG, "nope", "again"),),
     )
     out = build(AiRole.VERDICT, st, ctx)
     tail = out.partition(VARIABLE_MARK)[2]
     order = [
         tail.index("CARDS"),
         tail.index("Phase: unit_explain"),
-        tail.index("wrong: nope"),
+        tail.index("wrong: nope / look: again"),
         tail.index("Allowed keys: u1 | u2"),
         tail.index("Review pick: u1"),
         tail.index("Role verdict"),
@@ -96,3 +96,49 @@ def test_CO_18_dispute_instruction_and_tag():
 def test_CO_17_build_is_deterministic():
     st = state_in(Phase.UNIT_RUN, runs=True)
     assert build(AiRole.HINT, st, _ctx()) == build(AiRole.HINT, st, _ctx())
+
+
+def test_IF_14_contract_lists_good_look_terms_and_term_role():
+    prefix = build_prefix(make_cfg())
+    assert '"good": str, "look": str|null, "terms": str[]' in prefix
+    assert '"hint": str, "terms": str[]' in prefix
+    assert '- term: {"meaning": str} (max 80)' in prefix
+    assert '"note"' not in prefix
+
+
+def test_CO_18b_rubric_rule_13_in_fixed_rules():
+    prefix = build_prefix(make_cfg())
+    assert "13. Judging rubric" in prefix
+    assert "plain own words" in prefix and "contradicts the run output" in prefix
+
+
+def test_CO_18c_good_first_and_look_as_suggestion_rule_14():
+    prefix = build_prefix(make_cfg())
+    assert "14. Put the good part first" in prefix and "not a command" in prefix
+
+
+def test_CO_18a_look_rule_12_points_to_where():
+    prefix = build_prefix(make_cfg())
+    assert "12. A verdict has three fields" in prefix and "never states the missing fact" in prefix
+
+
+def test_CO_17_term_rule_15_and_tags():
+    prefix = build_prefix(make_cfg())
+    assert "15. Role term" in prefix and "<term>, <context>" in prefix
+
+
+def test_CO_17_item7_glossary_recent_in_state_summary():
+    st = state_in(Phase.UNIT_RUN)
+    out = build(AiRole.UNIT, st, _ctx(glossary_recent=("flag", "kernel")))
+    assert "Terms the learner asked about: flag, kernel" in out.partition(VARIABLE_MARK)[2]
+    out2 = build(AiRole.UNIT, st, _ctx(glossary_recent=tuple(f"t{i}" for i in range(30))))
+    line = [x for x in out2.splitlines() if x.startswith("Terms the learner asked about")][0]
+    assert len(line.split(", ")) == 20
+    assert "Terms the learner asked about: none" in build(AiRole.UNIT, st, _ctx())
+
+
+def test_CO_17_item8_term_and_context_tags():
+    st = state_in(Phase.UNIT_RUN)
+    out = build(AiRole.TERM, st, _ctx(term_text="kernel", term_context="Linux 6.1 kernel"))
+    tail = out.partition(VARIABLE_MARK)[2]
+    assert tail.index("Role term") < tail.index("<term>kernel</term>") < tail.index("<context>Linux 6.1 kernel</context>")
