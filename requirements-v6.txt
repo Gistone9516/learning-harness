@@ -1,0 +1,14 @@
+# learning-harness v6 서버 의존 (server.md 1절). 설치: pip install -r requirements-v6.txt
+aiohttp>=3.9
+numpy>=1.26
+python-dotenv>=1.0
+
+# 실습 VM 연결(lh/vm/ssh.py). 가짜 VM 모드(LH_VM_FAKE=1)에서는 필요 없다.
+asyncssh>=2.14
+
+# 카드 검색(lh/memory). 없으면 FTS5만으로 답한다.
+sentence-transformers>=3.0
+kiwipiepy>=0.17
+
+# 시험
+pytest>=8.0

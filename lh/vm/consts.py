@@ -1,20 +1,10 @@
-"""vm 폴더의 키트 상수.
-
-명세 VM-11은 기준 자료 상한과 시간 제한을 lh/core/defaults.py에 두라고 하지만
-이 작업은 core를 고치지 못한다. 합쳐 옮길 때까지 값은 여기 한 곳에만 둔다.
-"""
+"""vm 폴더의 키트 상수. 기준 자료 상한과 시간 제한은 VM-11에 따라 lh/core/defaults.py에 있다."""
 from __future__ import annotations
 
 import re
 
 # VM-9 토큰 형식
 TOKEN_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
-
-# VM-10, VM-11 기준 자료
-REFERENCE_MAX_CHARS = 2500
-REFERENCE_SECTIONS = 3
-# SV-10 기준 자료 시간 제한(초)
-REFERENCE_TIMEOUT_S = 3.0
 
 # VM-14 SSH 대기
 SSH_WAIT_INTERVAL_S = 2.0

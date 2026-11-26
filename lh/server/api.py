@@ -1,0 +1,114 @@
+"""HTTP 엔드포인트 (server.md 3절). 모든 경로는 /api/ 아래이고 본문은 JSON이다."""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Optional
+
+from aiohttp import web
+
+from lh.core.types import Action
+
+from .context import CTX_KEY, ServerContext
+from .errors import E_BAD_INPUT, E_INTERNAL, E_SUBJECT, ApiError
+from .subject import SubjectRuntime
+
+log = logging.getLogger("lh.server.api")
+
+_ACTIONS = frozenset(a.value for a in Action)
+
+
+@web.middleware
+async def error_middleware(
+    request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]
+) -> web.StreamResponse:
+    """오류를 IF-23 모양 { error, detail }으로 바꾼다. 처리되지 않은 예외의 내용은 밖으로 내보내지 않는다."""
+    try:
+        return await handler(request)
+    except ApiError as e:
+        return web.json_response(e.body(), status=e.status)
+    except web.HTTPException as e:
+        if not request.path.startswith("/api/"):
+            raise
+        code = E_BAD_INPUT if e.status < 500 else E_INTERNAL
+        return web.json_response({"error": code, "detail": e.reason}, status=e.status)
+    except Exception:
+        log.exception("처리되지 않은 예외: %s %s", request.method, request.path)
+        return web.json_response(
+            {"error": E_INTERNAL, "detail": "서버 내부 오류"}, status=ApiError(E_INTERNAL).status
+        )
+
+
+def lookup(ctx: ServerContext, subject_id: str) -> SubjectRuntime:
+    sub = ctx.subjects.get(subject_id)
+    if sub is None:
+        raise ApiError(E_SUBJECT, f"없는 과목: {subject_id}")
+    return sub
+
+
+async def health(_request: web.Request) -> web.Response:
+    return web.json_response({"ok": True})
+
+
+async def subjects(request: web.Request) -> web.Response:
+    ctx = request.app[CTX_KEY]
+    return web.json_response([{"id": s.id, "label": s.label} for s in ctx.subjects.values()])
+
+
+async def get_state(request: web.Request) -> web.Response:
+    sub = lookup(request.app[CTX_KEY], request.match_info["id"])
+    return web.json_response(sub.snapshot())
+
+
+def parse_act_body(body: Any) -> tuple[int, str, Optional[str]]:
+    """act 본문의 모양을 검사한다. 길이와 단계에 따른 검사는 턴 처리가 한다."""
+    if not isinstance(body, dict):
+        raise ApiError(E_BAD_INPUT, "본문이 객체가 아님")
+    seq, action, text = body.get("seq"), body.get("action"), body.get("text")
+    if isinstance(seq, bool) or not isinstance(seq, int):
+        raise ApiError(E_BAD_INPUT, "seq가 정수가 아님")
+    if not isinstance(action, str) or action not in _ACTIONS:
+        raise ApiError(E_BAD_INPUT, "알 수 없는 action")
+    if text is not None and not isinstance(text, str):
+        raise ApiError(E_BAD_INPUT, "text가 문자열이 아님")
+    return seq, action, text
+
+
+async def act(request: web.Request) -> web.Response:
+    ctx = request.app[CTX_KEY]
+    sub = lookup(ctx, request.match_info["id"])
+    try:
+        body = await request.json()
+    except ValueError:
+        raise ApiError(E_BAD_INPUT, "JSON 본문을 읽을 수 없음") from None
+    seq, action, text = parse_act_body(body)
+    return web.json_response(await ctx.engine.act(sub, seq, action, text))
+
+
+def static_handler(root: Path) -> Callable[[web.Request], Awaitable[web.StreamResponse]]:
+    """SV-3 빌드된 화면을 같은 서버가 내려준다. 없는 경로는 index.html로 돌려 화면 라우팅이 이어지게 한다."""
+    base = root.resolve()
+
+    async def handle(request: web.Request) -> web.StreamResponse:
+        rel = request.match_info.get("tail", "")
+        if rel == "api" or rel.startswith("api/"):
+            raise web.HTTPNotFound()
+        target = (base / rel).resolve() if rel else base / "index.html"
+        if base not in target.parents and target != base:
+            raise web.HTTPNotFound()
+        if not target.is_file():
+            target = base / "index.html"
+        if not target.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(target)
+
+    return handle
+
+
+def add_routes(app: web.Application, static: Optional[Path]) -> None:
+    app.router.add_get("/api/health", health)
+    app.router.add_get("/api/subjects", subjects)
+    app.router.add_get("/api/s/{id}/state", get_state)
+    app.router.add_post("/api/s/{id}/act", act)
+    if static is not None:
+        app.router.add_get("/{tail:.*}", static_handler(static))

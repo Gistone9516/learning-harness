@@ -1,0 +1,528 @@
+"""턴 처리 루프 (server.md 5절). core.step, AI 호출, 기록, 배경 작업 넣기를 한곳에서 잇는다.
+
+core.step은 한 행동에 두 번 불린다 (CO-0a). 첫 호출은 허용 여부와 필요한 AI 역할을 알려 주고,
+그 상태는 프롬프트를 만드는 데만 쓴다. 결과는 처음과 같은 원래 상태와 함께 두 번째 호출에 넣는다.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, Callable, Optional, Sequence
+
+from lh.core import select as sel
+from lh.core.machine import step
+from lh.core.prompt import PromptCtx, build
+from lh.core.types import (
+    EVENT_AI,
+    EVENT_SYSTEM,
+    RUN_PHASES,
+    Action,
+    AiRole,
+    AreaStatus,
+    Card,
+    CardKind,
+    CardStatus,
+    CardView,
+    Challenge,
+    CycleState,
+    Event,
+    Phase,
+    StepCtx,
+    StepResult,
+    SubjectConfig,
+    TurnRecord,
+    VerdictReply,
+)
+from lh.core.validate import Ok, Reject, ValidateCtx, parse
+from lh.memory.backup import daily_backup
+from lh.memory.cycle import write_cycle
+from lh.memory.search import format_for_prompt, query_for
+
+from .ai import AiBackend
+from .consts import DEFAULT_FALLBACK, VM_READY_POLL_S, VM_READY_WAIT_S
+from .errors import E_BAD_INPUT, E_BUSY, E_NO_RUN, E_PHASE, E_STALE, E_VM, ApiError
+from .subject import Accepted, SubjectRuntime
+
+log = logging.getLogger("lh.server.turn")
+
+EnqueueCard = Callable[[str, str, int], None]
+
+_DETAIL = {
+    E_PHASE: "지금 단계에서 허용되지 않는 행동",
+    E_NO_RUN: "실행 기록이 없음",
+    E_BAD_INPUT: "입력을 처리할 수 없음",
+}
+# 한 번의 검색에서 가져오는 카드 수 (ME-17의 k 기본값)
+SEARCH_K = 8
+# 본문 글이 꼭 있어야 하는 행동 (IF-8)
+_TEXT_ACTIONS = (Action.SUBMIT.value, Action.DISPUTE.value)
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def areas_for(cfg: SubjectConfig, cards: Sequence[Card]) -> tuple[AreaStatus, ...]:
+    """영역 완료 여부는 저장하지 않고 카드에서 계산한다. 이번 턴의 카드 갱신이 끝난 뒤 다시 계산하는 데 쓴다."""
+    return tuple(AreaStatus(a.id, a.label, sel.area_done(cards, a.id, cfg)) for a in cfg.areas)
+
+
+def affected_keys(rec: TurnRecord) -> tuple[str, ...]:
+    """이 턴이 머리 필드를 바꾸는 카드 키. 조합이면 쓰인 단위의 neighbors도 바뀐다 (ME-5)."""
+    ch = rec.challenge
+    if ch is None or ch.card_key is None:
+        return ()
+    keys = [ch.card_key]
+    if ch.kind in ("combo", "why"):
+        keys += list(ch.uses)
+    return tuple(dict.fromkeys(keys))
+
+
+def verdict_history(records: Sequence[TurnRecord], ch: Optional[Challenge]) -> tuple[VerdictReply, ...]:
+    """이번 과제의 판정 이력, 오래된 순. 과제를 제시한 턴(next, system)에서 거슬러 오르기를 멈춘다."""
+    if ch is None:
+        return ()
+    out = []
+    for rec in reversed(records):
+        if rec.challenge != ch:
+            break
+        if rec.verdict is not None:
+            out.append(rec.verdict)
+        if rec.action in (Action.NEXT.value, EVENT_SYSTEM):
+            break
+    return tuple(reversed(out))
+
+
+def last_learner_text(records: Sequence[TurnRecord], ch: Optional[Challenge]) -> Optional[str]:
+    """이의 재판정 때 함께 보여 줄 학습자의 마지막 설명."""
+    if ch is None:
+        return None
+    for rec in reversed(records):
+        if rec.challenge != ch:
+            break
+        if rec.action == Action.SUBMIT.value and rec.learner_text:
+            return rec.learner_text
+        if rec.action in (Action.NEXT.value, EVENT_SYSTEM):
+            break
+    return None
+
+
+@dataclass(frozen=True)
+class AiOutcome:
+    """AI 루프의 결과. result가 None이면 재생성 상한에 걸린 것이다."""
+
+    role: str
+    result: Optional[dict[str, Any]]
+    attempts: int
+    ms: int
+    reasons: tuple[str, ...]
+    cache_read: int
+    cache_write: int
+
+
+class Engine:
+    def __init__(
+        self,
+        ai: AiBackend,
+        enqueue_card: EnqueueCard,
+        clock: Callable[[], str] = now_iso,
+    ) -> None:
+        self.ai = ai
+        self._enqueue = enqueue_card
+        self.clock = clock
+
+    # ---------------------------------------------------------------- 진입점
+
+    async def act(
+        self, sub: SubjectRuntime, seq: int, action: str, text: Optional[str]
+    ) -> dict[str, Any]:
+        """SV-9b 요청 처리기와 분리된 작업으로 돌려, 화면이 끊겨도 AI 호출과 기록이 끝까지 간다."""
+        task = asyncio.ensure_future(self._act(sub, seq, action, text))
+        task.add_done_callback(_retrieve)
+        return await asyncio.shield(task)
+
+    async def _act(
+        self, sub: SubjectRuntime, seq: int, action: str, text: Optional[str]
+    ) -> dict[str, Any]:
+        self._check_text(sub, action, text)
+        if action not in _TEXT_ACTIONS:
+            text = None
+        # SV-4 같은 요청이 다시 오면 처리하지 않고 직전 응답을 돌려준다. 이 검사가 먼저다.
+        last = sub.last_accepted
+        if last is not None and (last.seq, last.action, last.text) == (seq, action, text):
+            return last.response
+        # SV-5 잠금이 쥐어져 있으면 기다리지 않는다. 확인과 획득 사이에 await가 없어 쪼개지지 않는다.
+        if sub.lock.locked():
+            raise ApiError(E_BUSY, "같은 과목의 AI 턴이 진행 중")
+        async with sub.lock:
+            try:
+                if seq != sub.state.seq:
+                    raise ApiError(
+                        E_STALE,
+                        f"요청 seq {seq}가 현재 {sub.state.seq}와 다름",
+                        sub.snapshot(),
+                    )
+                if action == Action.RESET_VM.value:
+                    return self._reset_vm(sub)
+                self._check_vm(sub, action)
+                if sub.state.phase is Phase.IDLE and action == Action.NEXT.value:
+                    await self.ensure_track_started(sub)
+                accepted, snap = await self._drive(sub, action, text)
+                if accepted:
+                    sub.last_accepted = Accepted(seq, action, text, snap)
+                return snap
+            finally:
+                if sub.busy:
+                    sub.busy = False
+                    sub.push_state()
+
+    async def start_idle(self, sub: SubjectRuntime) -> None:
+        """SV-8 idle에서 화면이 붙으면 잠금을 쥐고 system 이벤트를 넣는다. 다른 턴이 돌고 있으면 건너뛴다."""
+        if sub.lock.locked():
+            return
+        async with sub.lock:
+            if sub.state.phase is not Phase.IDLE:
+                return
+            try:
+                await self.ensure_track_started(sub)
+                await self._drive(sub, EVENT_SYSTEM, None)
+            except ApiError as e:
+                log.warning("과목 %s 시작 턴이 거부됨: %s", sub.id, e)
+            except Exception:
+                log.exception("과목 %s 시작 턴이 실패함", sub.id)
+            finally:
+                if sub.busy:
+                    sub.busy = False
+                    sub.push_state()
+
+    # ---------------------------------------------------------------- 검사
+
+    @staticmethod
+    def _check_text(sub: SubjectRuntime, action: str, text: Optional[str]) -> None:
+        if action in _TEXT_ACTIONS and text is not None:
+            if len(text) > sub.cfg.limits.learner_chars:
+                raise ApiError(
+                    E_BAD_INPUT, f"text는 {sub.cfg.limits.learner_chars}자 이하여야 함"
+                )  # SV-6
+        needs_text = action == Action.DISPUTE.value or (
+            action == Action.SUBMIT.value and sub.state.phase is not Phase.FINAL_RUN
+        )
+        if needs_text and (text is None or not text.strip()):
+            raise ApiError(E_BAD_INPUT, "text가 비어 있음")
+
+    @staticmethod
+    def _check_vm(sub: SubjectRuntime, action: str) -> None:
+        """SV-4a 실행 단계의 submit은 VM이 ready가 아니면 core.step 전에 E_VM이다. 최종 과제 검사도 VM이 필요하다."""
+        if action != Action.SUBMIT.value:
+            return
+        if (sub.state.phase in RUN_PHASES or sub.state.phase is Phase.FINAL_RUN) and not sub.vm_ready:
+            raise ApiError(E_VM, f"실습 VM을 쓸 수 없음 ({sub.vm_state.value})")
+
+    def _reset_vm(self, sub: SubjectRuntime) -> dict[str, Any]:
+        """SV-4a core.step에 넣지 않고 되돌리기를 배경으로 시작한 뒤 현재 상태를 돌려준다. seq와 턴 기록은 그대로다."""
+        if sub.vm is None:
+            raise ApiError(E_VM, "이 과목에는 실습 VM이 없음")
+        sub.start_reset(final=sub.state.phase is Phase.FINAL_RUN)
+        return sub.snapshot()
+
+    async def ensure_track_started(self, sub: SubjectRuntime) -> None:
+        """SV-8 트랙 시작(턴 기록이 하나도 없음)이면 먼저 되돌리기를 끝까지 기다린다. 한 번만 한다."""
+        if sub.track_reset_done or sub.vm is None:
+            return
+        records = await asyncio.to_thread(sub.turnlog.read)
+        sub.track_reset_done = True
+        if records:
+            return
+        sub.busy = True
+        sub.push_state()
+        res = await sub.vm.snapshot.reset()
+        if not res.ok:
+            log.warning("과목 %s 트랙 시작 되돌리기 실패: %s %s", sub.id, res.step, res.message)
+            return
+        # 되돌린 직후에는 터미널 세션이 아직 붙지 않았다. 첫 단위의 존재 확인이 건너뛰어지지 않게 붙기를 잠시 기다린다.
+        deadline = time.monotonic() + VM_READY_WAIT_S
+        while not sub.vm_ready and time.monotonic() < deadline:
+            await asyncio.sleep(VM_READY_POLL_S)
+
+    # ---------------------------------------------------------------- 한 턴
+
+    def _step_ctx(self, sub: SubjectRuntime, cards: CardView, now: str) -> StepCtx:
+        return StepCtx(now=now, cfg=sub.cfg, cards=cards, vm_ready=sub.vm_ready)
+
+    async def _drive(
+        self, sub: SubjectRuntime, action: str, text: Optional[str]
+    ) -> tuple[bool, dict[str, Any]]:
+        """행동 하나를 끝까지 처리한다. 잠금은 호출한 쪽이 쥐고 있다. (받아들여졌는가, 응답 본문)을 돌려준다."""
+        state = sub.state
+        cards = await asyncio.to_thread(sub.store.load_all)
+        ctx = self._step_ctx(sub, cards, self.clock())
+        first = _checked(step(state, Event(action=action, text=text), ctx))
+        outcome: Optional[AiOutcome] = None
+        result = first
+        if first.need_ai is not None or first.need_check:
+            sub.busy = True
+            sub.push_state()
+            try:
+                if first.need_ai is not None:
+                    outcome = await self._ai_loop(sub, first.need_ai, first.state, cards, ctx.now, action, text)
+                    if outcome.result is None:
+                        return False, self._fallback(sub, state, outcome)
+                    event = Event(
+                        action=EVENT_AI,
+                        text=text,
+                        ai={
+                            "role": outcome.role,
+                            "result": outcome.result,
+                            "origin": action,
+                            "attempts": outcome.attempts,
+                            "ms": outcome.ms,
+                            "fallback": False,
+                        },
+                    )
+                else:
+                    assert sub.vm is not None
+                    event = Event(action=EVENT_AI, text=text, check=await sub.vm.lab.check())
+                ctx = self._step_ctx(sub, cards, self.clock())
+                result = _checked(step(state, event, ctx))
+            except BaseException:
+                sub.busy = False
+                sub.push_state()
+                raise
+        assert result.record is not None
+        return True, await self._accept(sub, state, result, ctx, outcome)
+
+    def _fallback(self, sub: SubjectRuntime, state: CycleState, outcome: AiOutcome) -> dict[str, Any]:
+        """SV-9a 새 상태를 버리고 행동 전 상태에 fallback만 채운다. seq, phase, hint_rung은 그대로이고 기록은 없다."""
+        text = sub.cfg.prompts.get("fallback") or DEFAULT_FALLBACK
+        sub.busy = False
+        sub.state = sub.settle_runs(state, replace(state, fallback=text), self.clock())
+        self._write_metrics(sub, state.seq, outcome, fallback=True, verdict=None)
+        return sub.push_state()
+
+    async def _accept(
+        self,
+        sub: SubjectRuntime,
+        old: CycleState,
+        result: StepResult,
+        ctx: StepCtx,
+        outcome: Optional[AiOutcome],
+    ) -> dict[str, Any]:
+        rec = result.record
+        assert rec is not None
+        areas = await asyncio.to_thread(self._persist, sub, rec, result.state)
+        new = sub.settle_runs(old, replace(result.state, areas=areas), ctx.now)
+        sub.state = new
+        sub.busy = False
+        snap = sub.push_state()
+        for key in affected_keys(rec):
+            self._enqueue(sub.id, key, rec.seq)
+        self._write_metrics(sub, rec.seq, outcome, fallback=False, verdict=rec.verdict.verdict.value if rec.verdict else None)
+        if new.phase is Phase.FINAL_RUN and old.phase is not Phase.FINAL_RUN:
+            sub.start_reset(final=True)
+        return snap
+
+    @staticmethod
+    def _persist(sub: SubjectRuntime, rec: TurnRecord, state: CycleState) -> tuple[AreaStatus, ...]:
+        """ME-1, ME-3 턴 기록을 먼저 쓰고 cycle.json을 나중에 쓴다. 다음 턴이 이번 판정을 보도록 카드 머리 필드도 지금 맞춘다."""
+        try:
+            daily_backup(sub.paths, rec.ts, sub.cfg.timezone)  # ME-21
+        except Exception:
+            log.warning("과목 %s 일별 사본을 만들지 못함", sub.id, exc_info=True)
+        sub.turnlog.append(rec)
+        records = sub.turnlog.read()
+        for key in affected_keys(rec):
+            sub.store.refresh(key, records)
+        areas = areas_for(sub.cfg, sub.store.load_all().cards)
+        write_cycle(sub.paths, replace(state, areas=areas))
+        return areas
+
+    def _write_metrics(
+        self,
+        sub: SubjectRuntime,
+        seq: int,
+        outcome: Optional[AiOutcome],
+        *,
+        fallback: bool,
+        verdict: Optional[str],
+    ) -> None:
+        try:
+            sub.metrics.turn(
+                ts=self.clock(),
+                subject=sub.id,
+                seq=seq,
+                role=outcome.role if outcome else "none",
+                attempts=outcome.attempts if outcome else 0,
+                ms=outcome.ms if outcome else 0,
+                fallback=fallback,
+                reject_reasons=list(outcome.reasons) if outcome else [],
+                verdict=verdict,
+                cache_read=outcome.cache_read if outcome else 0,
+                cache_write=outcome.cache_write if outcome else 0,
+            )
+        except OSError:
+            log.warning("측정 기록을 쓰지 못함", exc_info=True)
+
+    # ---------------------------------------------------------------- AI 루프 (SV-9)
+
+    async def _ai_loop(
+        self,
+        sub: SubjectRuntime,
+        role: AiRole,
+        pstate: CycleState,
+        cards: CardView,
+        now: str,
+        action: str,
+        text: Optional[str],
+    ) -> AiOutcome:
+        cfg = sub.cfg
+        pctx = await self._prompt_ctx(sub, role, pstate, cards, now, action, text)
+        vctx = self._validate_ctx(cfg, role, pstate, cards, pctx.allowed_keys)
+        reasons: list[str] = []
+        retry: Optional[str] = None
+        cache_read = cache_write = 0
+        t0 = time.monotonic()
+        for attempt in range(1, cfg.ai.max_attempts + 1):
+            prompt = build(role, pstate, replace(pctx, retry_reason=retry))
+            reply = await self.ai.call(
+                role.value,
+                prompt,
+                model=cfg.ai.model_turn,
+                effort=cfg.ai.effort_turn,
+                timeout_s=cfg.ai.timeout_s,
+            )
+            cache_read += reply.cache_read
+            cache_write += reply.cache_write
+            if not reply.ok:
+                # 타임아웃을 포함한 호출 실패는 거부 한 번으로 친다 (SV-12)
+                reasons.append("ai_call_failed")
+                log.warning("과목 %s %s 호출 실패: %s", sub.id, role.value, reply.error)
+                continue
+            res = parse(role, reply.text, vctx)
+            if isinstance(res, Ok) and role is AiRole.UNIT:
+                res = await self._check_unit_exists(sub, res, reply.text, vctx)
+            if isinstance(res, Ok):
+                ms = int((time.monotonic() - t0) * 1000)
+                return AiOutcome(role.value, res.data, attempt, ms, tuple(reasons), cache_read, cache_write)
+            assert isinstance(res, Reject)
+            reasons.append(res.reason)
+            retry = res.reason
+        ms = int((time.monotonic() - t0) * 1000)
+        return AiOutcome(role.value, None, cfg.ai.max_attempts, ms, tuple(reasons), cache_read, cache_write)
+
+    async def _check_unit_exists(
+        self, sub: SubjectRuntime, ok: Ok, raw: str, vctx: ValidateCtx
+    ) -> Any:
+        """CO-16 VM이 ready일 때만 첫 토큰의 존재를 묻는다. 판정은 validate가 한 곳에서 한다."""
+        if not sub.cfg.unit_rule.exists_check or sub.vm is None:
+            return ok
+        words = str(ok.data["unit"]).split()
+        if not words:
+            return ok
+        try:
+            exists = await sub.vm.probe.unit_exists(words[0])
+        except Exception:
+            log.warning("단위 존재 확인에 실패해 건너뜀", exc_info=True)
+            return ok
+        if exists is None:
+            return ok
+        return parse(AiRole.UNIT, raw, replace(vctx, unit_exists=exists))
+
+    @staticmethod
+    def _validate_ctx(
+        cfg: SubjectConfig,
+        role: AiRole,
+        pstate: CycleState,
+        cards: CardView,
+        allowed: tuple[str, ...],
+    ) -> ValidateCtx:
+        units = [c for c in cards.cards if c.kind is CardKind.UNIT]
+        return ValidateCtx(
+            cfg=cfg,
+            area_current=pstate.area_current,
+            verified_keys=frozenset(c.key for c in units if c.status is CardStatus.VERIFIED),
+            allowed_keys=allowed,
+            known_unit_keys=tuple(c.key for c in units),
+        )
+
+    async def _prompt_ctx(
+        self,
+        sub: SubjectRuntime,
+        role: AiRole,
+        pstate: CycleState,
+        cards: CardView,
+        now: str,
+        action: str,
+        text: Optional[str],
+    ) -> PromptCtx:
+        cfg = sub.cfg
+        ch = pstate.challenge
+        base = sel.allowed_keys(cards.cards, now, cfg, pstate.area_current)
+        allowed: tuple[str, ...] = ()
+        if role is AiRole.GOAL:
+            allowed = base
+        elif role in (AiRole.HINT, AiRole.WHY):
+            # SV-9-ctx 지금 다루는 단위 이름이 든 힌트가 허용 밖 토큰으로 거부되지 않게 현재 과제의 키를 더한다.
+            extra = ((ch.card_key,) if ch is not None and ch.card_key else ()) + (
+                ch.uses if ch is not None else ()
+            )
+            allowed = tuple(dict.fromkeys(base + extra))
+        records = await asyncio.to_thread(sub.turnlog.read)
+        learner = text if action == Action.SUBMIT.value else None
+        dispute = text if action == Action.DISPUTE.value else None
+        if dispute is not None:
+            learner = last_learner_text(records, ch)
+        reference = await self._reference(sub, role, ch)
+        return PromptCtx(
+            cfg=cfg,
+            allowed_keys=allowed,
+            review_pick=sel.review_pick_key(cards.cards, now, cfg, pstate.area_current),
+            card_results=await self._card_results(sub, role, pstate, cards, learner),
+            verdict_history=verdict_history(records, ch),
+            learner_text=learner,
+            reference=reference,
+            dispute_text=dispute,
+        )
+
+    @staticmethod
+    async def _reference(sub: SubjectRuntime, role: AiRole, ch: Optional[Challenge]) -> Optional[str]:
+        """SV-10 verdict 역할 전에 기준 자료를 얻는다. 3초 제한과 캐시는 Prober가 맡고, 못 얻으면 None이다."""
+        if role is not AiRole.VERDICT or sub.vm is None or ch is None:
+            return None
+        try:
+            if ch.kind in ("combo", "why") and ch.uses:
+                return await sub.vm.probe.reference_for_uses(list(ch.uses))
+            if ch.kind in ("unit", "warmup"):
+                return await sub.vm.probe.reference(ch.text)
+        except Exception:
+            log.warning("기준 자료를 얻지 못해 없이 진행", exc_info=True)
+        return None
+
+    @staticmethod
+    async def _card_results(
+        sub: SubjectRuntime, role: AiRole, pstate: CycleState, cards: CardView, learner: Optional[str]
+    ) -> str:
+        """ME-19, ME-20 카드 검색 결과. 검색이 실패해도 턴은 간다."""
+        q = query_for(role, pstate, sub.cfg, cards.cards, learner)
+        if not q.text:
+            return ""
+        try:
+            hits = await asyncio.to_thread(sub.searcher.search, q.text, SEARCH_K, q.exclude)
+        except Exception:
+            log.warning("카드 검색에 실패해 결과 없이 진행", exc_info=True)
+            return ""
+        return format_for_prompt(hits)
+
+
+def _checked(res: StepResult) -> StepResult:
+    if res.error is not None:
+        raise ApiError(res.error, _DETAIL.get(res.error, res.error))
+    return res
+
+
+def _retrieve(task: "asyncio.Task[Any]") -> None:
+    """요청 처리기가 이미 끊긴 작업의 예외도 한 번은 꺼내 '처리되지 않은 예외' 경고를 막는다."""
+    if not task.cancelled():
+        task.exception()

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 from lh.core.types import VmState
-from lh.vm.consts import REFERENCE_MAX_CHARS
+from lh.core.defaults import REFERENCE_MAX_CHARS
 from lh.vm.fake import FakeTransport
 from lh.vm.probe import Prober, fill_template, trim_sections, valid_token
 

@@ -20,6 +20,11 @@ from .types import (
     UnitRule,
 )
 
+# VM-11 기준 자료의 길이 상한과 구획 수, SV-10 시간 제한(초). 과목이 바꾸지 않는 키트 상수다.
+REFERENCE_MAX_CHARS = 2500
+REFERENCE_SECTIONS = 3
+REFERENCE_TIMEOUT_S = 3.0
+
 # 역할별 문구 키. fallback은 역할이 아니라 AI 실패 때의 안내 문구다.
 PROMPT_KEYS = tuple(r.value for r in AiRole) + ("fallback",)
 

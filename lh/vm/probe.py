@@ -13,14 +13,10 @@ import re
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
+from lh.core.defaults import REFERENCE_MAX_CHARS, REFERENCE_SECTIONS, REFERENCE_TIMEOUT_S
 from lh.core.types import VmState, normalize_unit
 
-from .consts import (
-    REFERENCE_MAX_CHARS,
-    REFERENCE_SECTIONS,
-    REFERENCE_TIMEOUT_S,
-    TOKEN_RE,
-)
+from .consts import TOKEN_RE
 from .ports import Transport, TransportError
 
 # 줄 맨 앞부터 대문자로만 된 제목 줄
