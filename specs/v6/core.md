@@ -76,6 +76,7 @@ step(state: CycleState, event: Event, ctx: StepCtx) -> StepResult
   - 실행 단계와 판정 단계: `hint_rung == 3`(정답 공개 뒤).
   - `idle`: 언제나.
   - `partial`과 `wrong`은 넘어갈 수 없다. 다시 설명하거나 힌트 사다리를 쓴다(기획 §3-3).
+- **CO-4a 정답 공개 뒤에는 `next`만** (코드 대조에서 추가, 2026-11-26): `hint_rung == 3`이면 `submit`과 `dispute`는 `E_PHASE`다. 공개된 정답을 옮겨 적어 맞음을 받으면 실패로 남아야 할 카드가 검증됨이 되기 때문이다.
 - **CO-5 다음 과제**
   - `warmup_result`, `unit_explain`에서: 조합 조건(CO-6)이면 `goal` 역할과 `combo_run`, 아니면 `unit` 역할과 `unit_run`.
   - `combo_explain`에서: `why` 역할과 `why_answer`.

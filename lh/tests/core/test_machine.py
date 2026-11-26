@@ -448,3 +448,11 @@ def test_CO_7_areas_done_flags_are_derived_from_cards():
     r = go(st, "next", ctx_for(cards=_done_area_cards("a1")), "unit", {"unit": "u9", "area": "a1"})
     assert [(a.id, a.done) for a in r.state.areas] == [("a1", True), ("a2", False)]
     assert r.state.areas[0].label == "Area One"
+
+
+def test_CO_4a_no_submit_or_dispute_after_reveal():
+    for phase in (Phase.UNIT_RUN, Phase.UNIT_EXPLAIN, Phase.WHY_ANSWER):
+        st = replace(state_in(phase, rung=3, runs=True), hint_text="the answer")
+        assert step_first(st, "submit", ctx_for()).error == "E_PHASE"
+    st = replace(state_in(Phase.UNIT_EXPLAIN, verdict=Verdict.WRONG, rung=3), hint_text="the answer")
+    assert step_first(st, "dispute", ctx_for()).error == "E_PHASE"

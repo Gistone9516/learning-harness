@@ -251,6 +251,9 @@ def _plan_next(state: CycleState, ctx: StepCtx) -> _Plan:
 
 def _plan_submit(state: CycleState, text: Optional[str]) -> _Plan:
     p = state.phase
+    # CO-4a 정답을 본 뒤에는 다시 설명해 맞음을 받을 수 없다. 받으면 실패로 남아야 할 카드가 검증됨이 된다.
+    if state.hint_rung == HINT_REVEALED:
+        return _err(E_PHASE)
 
     if p is Phase.WARMUP_PREDICT:
 
@@ -306,7 +309,12 @@ def _plan_submit(state: CycleState, text: Optional[str]) -> _Plan:
 
 
 def _plan_dispute(state: CycleState) -> _Plan:
-    if state.phase not in JUDGED_PHASES or state.last_verdict is None or state.disputed:
+    if (
+        state.phase not in JUDGED_PHASES
+        or state.last_verdict is None
+        or state.disputed
+        or state.hint_rung == HINT_REVEALED  # CO-4a
+    ):
         return _err(E_PHASE)
 
     def apply(result, _c):
