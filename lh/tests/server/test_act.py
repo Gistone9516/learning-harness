@@ -255,8 +255,10 @@ def test_dispute_uses_verdict_role_once(tmp_path: Path) -> None:
             await h.act(1, "submit", "explain")
             code, r = await h.act(2, "dispute", "I disagree")
             assert code == 200 and r["state"]["disputed"] is True
-            assert "<dispute>I disagree</dispute>" in h.ai.calls[-1].prompt
-            assert "<learner>explain</learner>" in h.ai.calls[-1].prompt
+            # 배경 카드 기록의 AI 호출이 뒤에 끼어들 수 있으므로 마지막 판정 호출을 찾는다
+            last_verdict = [c for c in h.ai.calls if c.role == "verdict"][-1]
+            assert "<dispute>I disagree</dispute>" in last_verdict.prompt
+            assert "<learner>explain</learner>" in last_verdict.prompt
             code, r = await h.act(3, "dispute", "again")
             assert code == 409 and r["error"] == "E_PHASE"
             lines = [json.loads(x) for x in h.sub().paths.turns.read_text(encoding="utf-8").splitlines()]

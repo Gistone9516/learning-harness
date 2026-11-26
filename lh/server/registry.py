@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional, Sequence
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from lh.core.defaults import ConfigError, load_config
 from lh.core.types import Card, CycleState, SubjectConfig, TurnRecord, VmState
@@ -77,6 +78,13 @@ def load_subjects(folders: Sequence[Path]) -> tuple[list[LoadedSubject], list[Re
             cfg = load_config(raw)
         except (OSError, ValueError, ConfigError) as e:  # JSON 오류와 CO-0 예외 모두
             rejected.append(Rejection(str(folder), f"config를 읽을 수 없음: {e}"))
+            continue
+        try:
+            ZoneInfo(cfg.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            # 시간대를 못 찾으면 날짜 표시가 UTC로 밀린다. 조용히 틀리느니 등록을 거부한다 (IF-22a).
+            # Windows는 tzdata 패키지가 있어야 시간대를 찾는다.
+            rejected.append(Rejection(str(folder), f"시간대 {cfg.timezone}를 찾을 수 없음 (tzdata 설치 확인)"))
             continue
         sid = folder.name
         if sid in seen_id:

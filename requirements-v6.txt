@@ -2,6 +2,8 @@
 aiohttp>=3.9
 numpy>=1.26
 python-dotenv>=1.0
+# Windows에서 zoneinfo가 시간대를 찾으려면 필요하다 (IF-22a)
+tzdata>=2024.1
 
 # 실습 VM 연결(lh/vm/ssh.py). 가짜 VM 모드(LH_VM_FAKE=1)에서는 필요 없다.
 asyncssh>=2.14
