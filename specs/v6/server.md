@@ -85,6 +85,8 @@ handle(subject, seq, action, text) -> CycleState
 
 - **SV-9 AI 루프**: `core.prompt.build`로 프롬프트를 만들고 `ai.call`을 부른 뒤 `core.validate.parse`로 판정한다. unit 역할은 VM-9 존재 확인까지 거친다. 거부되면 이유를 붙여 다시 부르고, `ai.max_attempts`번 모두 거부되면 SoT IF-24의 기본 문구 상태를 돌려준다.
 - **SV-9-ctx** `ValidateCtx.allowed_keys`는 goal 역할에는 CO-21 값을, hint와 why 역할에는 CO-21 값에 현재 과제의 카드 키와 `uses`를 더한 값을 넘긴다. 그렇지 않으면 지금 다루는 단위 이름이 든 힌트가 허용 밖 토큰으로 거부된다(코드 대조에서 확인, 2026-11-26).
+- **SV-9d 도착지 설명 잇기** (2026-11-27): 받아들인 턴이 대상 과제(CO-4b)에서 `correct` 판정이나 정답 공개(`reveal_confirm`, `giveup`)였으면, 같은 잠금 안에서 곧바로 `arrive` 이벤트를 넣는다. 응답은 도착지 설명까지 붙은 상태다. `arrive`가 기본 문구로 끝나면 `arrival`은 null로 두고, 학습자가 다음을 누르면 CO-4b의 `next` 경로로 다시 시도된다. `arrive` 프롬프트의 입력은 이번 과제의 실행 기록, 학습자 설명들, 판정들, 기준 자료다.
+- **SV-9e 입력 맥락** (CO-4c): `verdict` 결과의 `intent`가 `hint`나 `giveup`이면 그 결과를 받아들이지 않고 같은 잠금 안에서 해당 행동으로 다시 처리한다. 턴 기록의 `action`은 실제로 처리한 행동이고 `learner_text`는 학습자가 쓴 글이다.
 - **SV-9a 기본 문구일 때**: 1번에서 받은 새 상태를 버리고, 행동 전 상태에 `fallback`만 채워 돌려준다. `seq`, `phase`, `hint_rung`은 그대로이고 턴 기록과 카드 작업은 없다.
 - **SV-9b 끊김 보호**: 턴 처리 1~6은 요청 처리기와 분리된 작업(`asyncio.shield`)으로 돈다. 화면 연결이 끊겨도 AI 호출과 기록은 끝까지 가고, 결과는 다음 `state` 메시지로 전해진다.
 - **SV-9c 스트리밍은 쓰지 않는다.** AI 응답은 검증을 통과해야 보여줄 수 있는 JSON 한 줄이라, 글자가 생기는 대로 보여줄 것이 없다. 대기는 WB-13의 표시로 처리한다.

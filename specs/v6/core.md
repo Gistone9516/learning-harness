@@ -31,7 +31,7 @@ step(state: CycleState, event: Event, ctx: StepCtx) -> StepResult
 - **CO-0b 마지막 턴 시각**: `idle`의 워밍업 조건에 쓰는 마지막 턴 시각은 저장하지 않고 카드들의 `last_seen` 최댓값으로 계산한다. 워밍업은 `idle`에서만 들어가므로, 과제 도중 오래 쉬었다 돌아오면 워밍업 없이 그 과제로 돌아간다.
 - **CO-1** `step`은 순수 함수다. 같은 입력이면 같은 출력이고, 입력 상태를 고치지 않는다.
 - **CO-2** 허용되지 않는 행동은 상태를 바꾸지 않고 `error = "E_PHASE"`를 돌려준다.
-- **CO-3** 새 과제가 제시되면 `hint_rung = 0`, `hint_text = null`, `disputed = false`, `runs = []`, `last_verdict = null`, `notice = null`, `prediction = null`로 초기화한다.
+- **CO-3** 새 과제가 제시되면 `hint_rung = 0`, `hint_text = null`, `disputed = false`, `runs = []`, `last_verdict = null`, `notice = null`, `prediction = null`, `arrival = null`로 초기화한다.
 
 ### 2.1 단계 묶음
 
@@ -77,6 +77,13 @@ step(state: CycleState, event: Event, ctx: StepCtx) -> StepResult
   - `idle`: 언제나.
   - `wrong`은 넘어갈 수 없다. 다시 설명하거나 힌트 사다리를 쓴다.
 - **CO-4a 정답 공개 뒤에는 `next`만** (코드 대조에서 추가, 2026-11-26): `hint_rung == 3`이면 `submit`과 `dispute`는 `E_PHASE`다. 공개된 정답을 옮겨 적어 맞음을 받으면 실패로 남아야 할 카드가 검증됨이 되기 때문이다.
+- **CO-4b 도착지 설명** (기획 @v6 0.4, 2026-11-27): `arrive` 역할은 과제를 떠나기 전에 도착지 설명을 만든다.
+  - 대상 과제: `unit`(그리고 그 짝인 실행 단계), `why`(조합이 보여 준 개념). `warmup`, `combo` 자체, `final`은 대상이 아니다.
+  - 내부 이벤트 `arrive`: 대상 과제에서 `arrival == null`이고, 판정이 `correct`이거나 `hint_rung == 3`이면 허용. 역할 `arrive`, 단계는 그대로, `arrival`을 채운다. server가 맞음 판정과 정답 공개를 받아들인 직후 이어서 넣는다(SV-9d).
+  - `next`가 대상 과제에서 `arrival == null`인 채로 넘어가기 조건(CO-4)을 만족하면 넘어가지 않고 먼저 `arrive`와 같은 처리를 한다(부분에서 다음). `arrival`이 있으면 CO-5대로 넘어간다.
+  - 받아들여진 턴이라 `seq`가 오르고 턴 기록이 남는다. 카드 상태는 바꾸지 않는다.
+- **CO-4c 입력의 맥락** (기획 @v6 0.5): `verdict` 응답의 `intent`가 `explain`이 아니면 판정을 버린다. `hint`면 server가 같은 입력으로 `hint` 행동을 처리하고(`hint_rung == 2`면 공개하지 않고 `notice`에 "다음은 정답 공개라 '포기'라고 쓰면 보여줌" 안내), `giveup`이면 `giveup` 행동을 처리한다.
+- **CO-4d giveup**: 실행 단계와 판정 단계에서 `hint_rung < 3`이면 허용. 역할 `reveal`, `hint_rung = 3`. 확인 없이 바로 공개한다. 이어서 SV-9d로 도착지 설명이 붙는다.
 - **CO-5 다음 과제**
   - `warmup_result`, `unit_explain`에서: 조합 조건(CO-6)이면 `goal` 역할과 `combo_run`, 아니면 `unit` 역할과 `unit_run`.
   - `combo_explain`에서: `why` 역할과 `why_answer`.
@@ -104,6 +111,8 @@ parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Ok(dict) | Reject(reason: str
 - **CO-12 goal, why, hint**: 백틱, `$ `로 시작하는 부분, 줄 맨 앞 `#`를 담으면 거부한다. 문장 안에 `ctx.allowed_keys`(CO-21) 밖 단위의 첫 토큰이 나오면 거부한다. 단위 첫 토큰 둘 이상이 `|`, `&&`, `;`로 이어져 있으면 조합 방법을 알려준 것으로 보고 거부한다.
 - **CO-13 goal.uses**: 모든 항목이 `ctx.allowed_keys` 안에 있어야 하고, 2개 이상이어야 한다.
 - **CO-14 verdict**: `verdict`는 IF-5 값 중 하나. `good`은 비어 있지 않아야 한다. `look`은 `verdict == correct`일 때만 null을 허용한다. `good`과 `look`에는 CO-12의 백틱, `$ `, 줄 맨 앞 `#` 검사를 똑같이 한다.
+- **CO-14d intent**: `explain`, `hint`, `giveup` 중 하나. 설명과 요청이 섞였거나 애매하면 `explain`이어야 한다(고정 규칙 17번, 검사는 값의 종류만).
+- **CO-14e arrive**: `summary`는 비어 있지 않고 `summary_chars` 이하. `sections`는 1~`sections_max`개, `title`은 `section_title_chars`, `body`는 `section_body_chars` 이하이고 비어 있지 않다. `body`만 줄바꿈을 허용한다. `terms`는 `arrival_terms_max`개 이하이고 CO-14a처럼 `summary`나 `body`에 글자 그대로 나와야 한다. 백틱 검사는 하지 않는다(도착지 설명은 명령을 보여줘도 된다).
 - **CO-14c 되풀이 금지** (2026-11-26): `look`은 `good`에서 이어지는 다음 걸음이다. 두 문장의 핵심 낱말(조사를 뗀 두 글자 이상 낱말)이 짧은 쪽 기준 절반 이상 겹치면 거부한다. 고정 규칙 16번. 두 칸이 따로 놀며 비슷한 말을 되풀이한다는 사용자 피드백에서 나왔다.
 - **CO-14a terms**: `verdict.terms`와 `hint.terms`는 0~`terms_max`개, 항목마다 `term_chars` 이하이고 줄바꿈이 없다. 각 용어는 같은 응답의 `good`, `look`(또는 `hint`) 안에 글자 그대로 나와야 한다. 화면이 그 낱말에 누를 표시를 붙이기 때문이다.
 - **CO-14b term**: `meaning`은 비어 있지 않고 `meaning_chars` 이하. 현재 과제의 단위 문자열을 글자 그대로 담으면 거부한다(용어 뜻이 지금 단위의 답이 되지 않게).
