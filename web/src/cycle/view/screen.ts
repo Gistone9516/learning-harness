@@ -7,7 +7,7 @@ import { createDraftStore } from "../draft";
 import { createKeyPad } from "../keypad";
 import { isWide, sheetHeightPx } from "../keyboard";
 import { selectionContext, selectionTerm } from "../term-model";
-import { challengePresented, nextOpen, verdictArrived } from "../sheet-open";
+import { arrivalArrived, challengePresented, nextOpen, verdictArrived } from "../sheet-open";
 import { createSocket, wsUrl } from "../socket";
 import { S } from "../strings.ko";
 import type { Store } from "../store";
@@ -129,6 +129,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     sheet.render(snap.state);
     keyBar.sync();
     if (challengePresented(prev, snap.state)) setOpen("challenge_presented");
+    else if (arrivalArrived(prev, snap.state)) setOpen("arrival_arrived");
     else if (verdictArrived(prev, snap.state)) setOpen("verdict_arrived");
     prev = snap.state;
   };

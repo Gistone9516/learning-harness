@@ -22,7 +22,7 @@ export type CardStatus = "presented" | "explained" | "partial" | "verified" | "f
 /** IF-7 */
 export type CardKind = "unit" | "combo";
 /** IF-8 학습자가 보낼 수 있는 행동 */
-export type Action = "submit" | "hint" | "dispute" | "next" | "reveal_confirm" | "reset_vm";
+export type Action = "submit" | "hint" | "dispute" | "next" | "reveal_confirm" | "giveup" | "reset_vm";
 /** IF-9 */
 export type VmState = "connecting" | "ready" | "disconnected" | "resetting" | "reset_failed" | "absent";
 /** IF-10 */
@@ -62,6 +62,14 @@ export interface TermReply {
   cached: boolean;
 }
 
+/** IF-13c 도착지 설명. summary는 바로 보이고 sections는 자세히를 눌러야 펼쳐진다 */
+export interface Arrival {
+  summary: string;
+  sections: { title: string; body: string }[];
+  /** summary와 body에 글자 그대로 나오는 누를 수 있는 용어 */
+  terms: string[];
+}
+
 export interface AreaProgress {
   id: string;
   label: string;
@@ -78,6 +86,7 @@ export interface CycleState {
   challenge: Challenge | null;
   prediction: string | null;
   last_verdict: VerdictReply | null;
+  arrival: Arrival | null;
   notice: string | null;
   hint_rung: HintRung;
   hint_text: string | null;

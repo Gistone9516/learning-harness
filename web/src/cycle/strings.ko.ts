@@ -46,6 +46,11 @@ export const S = {
   labelGood: "좋았던 점",
   labelLook: "더 볼 곳",
 
+  // 도착 카드(WB-26)
+  arrivalLabel: "도착",
+  arrivalMore: "자세히",
+  arrivalLess: "접기",
+
   // 용어 뜻(WB-23, WB-24)
   termLookup: "뜻 보기",
   termFailed: "뜻을 가져오지 못함",

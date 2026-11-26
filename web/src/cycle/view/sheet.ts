@@ -14,6 +14,7 @@ import {
 import { S } from "../strings.ko";
 import type { CycleState } from "../types";
 import { splitTerms } from "../term-model";
+import { arrivalKey, hasSections, keepExpanded } from "../arrival-model";
 import { clear, el } from "./dom";
 import { appendTermText, type TermBubble } from "./term-bubble";
 
@@ -28,6 +29,7 @@ export interface Sheet {
 export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
   const handle = el("button", { class: "cy-handle", type: "button", "aria-label": S.sheetHandle }, el("span", { class: "cy-handle-bar" }));
   const topLine = el("div", { class: "cy-top" });
+  const arrivalBox = el("div", { class: "cy-arrival", hidden: true });
   const hint = el("div", { class: "cy-hint", hidden: true });
   const confirmText = el("span", {}, S.revealConfirm);
   const confirmYes = el("button", { class: "cy-btn-small", type: "button" }, S.revealYes);
@@ -43,7 +45,7 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
   const primary = el("button", { class: "cy-primary", type: "button" });
   const dotsBusy = el("span", { class: "cy-wait", hidden: true }, el("i"), el("i"), el("i"));
   const actions = el("div", { class: "cy-actions" }, menuBtn, primary, dotsBusy);
-  const root = el("section", { class: "cy-sheet" }, handle, topLine, hint, confirm, compare, runsBtn, runsList, label, textarea, actions, menu);
+  const root = el("section", { class: "cy-sheet" }, handle, topLine, arrivalBox, hint, confirm, compare, runsBtn, runsList, label, textarea, actions, menu);
 
   let cur: CycleState | null = null;
   let model: SheetModel | null = null;
@@ -53,6 +55,8 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
   // 판정과 힌트 칸은 내용이 바뀔 때만 다시 만든다. 입력 중에 다시 그려도 열어 둔 말풍선이 사라지지 않게 하기 위해서다
   let topSig = "";
   let hintSig = "";
+  let arrivalSig = "";
+  let arrivalOpen = false;
   let hadText = false;
 
   const slot = (): "main" | "dispute" => (model?.disputing ? "dispute" : "main");
@@ -132,6 +136,38 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
     }
   }
 
+  /** WB-26 도착 카드. 요약은 늘 보이고 자세히를 누르면 제목과 본문이 펼쳐진다. 새 도착지 설명은 접힌 채 시작한다 */
+  function renderArrival(m: SheetModel, force = false): void {
+    const a = m.arrival;
+    const sig = arrivalKey(a);
+    if (sig === arrivalSig && !force) return;
+    arrivalOpen = keepExpanded(arrivalSig, sig, arrivalOpen);
+    arrivalSig = sig;
+    bubble.close();
+    clear(arrivalBox);
+    arrivalBox.hidden = a === null;
+    if (a === null) return;
+    const head = el("div", { class: "cy-arrival-head" }, el("span", { class: "cy-arrival-label" }, S.arrivalLabel));
+    const sum = el("p", { class: "cy-arrival-sum" });
+    appendTermText(sum, a.summary, splitTerms(a.summary, a.terms), "arrival-sum", bubble);
+    arrivalBox.append(head, sum);
+    if (!hasSections(a)) return;
+    const toggle = el("button", { class: "cy-more-link", type: "button" }, arrivalOpen ? S.arrivalLess : S.arrivalMore);
+    toggle.addEventListener("click", () => {
+      arrivalOpen = !arrivalOpen;
+      renderArrival(m, true);
+    });
+    arrivalBox.append(toggle);
+    if (!arrivalOpen) return;
+    const list = el("div", { class: "cy-arrival-list" });
+    a.sections.forEach((sec, i) => {
+      const body = el("p", { class: "cy-arrival-body" });
+      appendTermText(body, sec.body, splitTerms(sec.body, a.terms), `arrival-${i}`, bubble);
+      list.append(el("div", { class: "cy-arrival-sec" }, el("div", { class: "cy-arrival-title" }, sec.title), body));
+    });
+    arrivalBox.append(list);
+  }
+
   function renderHint(m: SheetModel): void {
     const sig = JSON.stringify([m.hintText, m.hintTerms]);
     hint.hidden = m.hintText === null;
@@ -195,7 +231,7 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
     const m = deriveSheet(s, ctrl.getUi(), ctrl.getInput("main"));
     model = m;
     renderTop(m);
-
+    renderArrival(m);
     renderHint(m);
     confirm.hidden = !m.confirmReveal;
 

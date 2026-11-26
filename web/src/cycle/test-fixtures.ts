@@ -12,6 +12,7 @@ export function makeState(over: Partial<CycleState> = {}): CycleState {
     challenge: { kind: "unit", text: "task-a", card_key: "task-a", area: "a1", uses: [] },
     prediction: null,
     last_verdict: null,
+    arrival: null,
     notice: null,
     hint_rung: 0,
     hint_text: null,

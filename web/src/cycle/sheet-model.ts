@@ -2,7 +2,7 @@
 // 입출력이 없는 순수 함수만 둔다. 그리는 쪽(view/sheet.ts)은 이 결과를 그대로 그린다.
 
 import { S } from "./strings.ko";
-import type { Action, CycleState, Phase, RunRecord, Verdict } from "./types";
+import type { Action, Arrival, CycleState, Phase, RunRecord, Verdict } from "./types";
 
 /** 실행 단계: 과제가 제시되었고 판정 전(core.md 2.1) */
 export const RUN_PHASES: readonly Phase[] = ["warmup_run", "unit_run", "combo_run"];
@@ -52,6 +52,8 @@ export interface Comparison {
 
 export interface SheetModel {
   top: TopLine;
+  /** WB-26 도착 카드. 도착지 설명이 없으면 null */
+  arrival: Arrival | null;
   /** 힌트 칸 문장. 시트 맨 위 줄 바로 아래에 보인다 */
   hintText: string | null;
   /** WB-23 힌트 안에서 누를 수 있는 용어 */
@@ -199,6 +201,7 @@ export function deriveSheet(s: CycleState, ui: SheetUi, input = ""): SheetModel 
 
   return {
     top,
+    arrival: s.arrival,
     hintText: s.hint_text && s.hint_text.length > 0 ? s.hint_text : null,
     hintTerms: s.hint_terms ?? [],
     inputTitle,
