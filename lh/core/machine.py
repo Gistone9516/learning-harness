@@ -210,11 +210,9 @@ def _plan_next(state: CycleState, ctx: StepCtx) -> _Plan:
         return _plan_start(state, ctx)
 
     if p in RUN_PHASES:
-        # 정답 공개 뒤. AI 없이 판정 단계로 간다. 새 과제가 아니므로 초기화하지 않는다.
-        def apply_skip(_r, _c):
-            return _Outcome(replace(state, phase=_RUN_TO_JUDGED[p]))
-
-        return _Plan(apply=apply_skip)
+        # 정답 공개 뒤. 짝이 되는 판정 단계에서 next를 누른 것과 같게 바로 다음 과제로 간다 (CO-5).
+        # 판정 단계를 한 번 거치게 하면 학습자가 빈 판정 화면에서 다음을 한 번 더 눌러야 한다.
+        return _plan_next(replace(state, phase=_RUN_TO_JUDGED[p]), ctx)
 
     if p in (Phase.WARMUP_RESULT, Phase.UNIT_EXPLAIN):
         if sel.combo_ready(cards, area, cfg):

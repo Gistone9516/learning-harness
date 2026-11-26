@@ -366,19 +366,20 @@ def test_CO_5_next_from_why_answer_all_areas_done_goes_final_without_ai():
     assert r.state.challenge.kind == "final" and r.state.challenge.text == "final situation"
 
 
-def test_CO_5_next_after_reveal_in_run_phase_moves_to_judged_phase_without_ai():
-    for run_phase, judged in [
-        (Phase.WARMUP_RUN, Phase.WARMUP_RESULT),
-        (Phase.UNIT_RUN, Phase.UNIT_EXPLAIN),
-        (Phase.COMBO_RUN, Phase.COMBO_EXPLAIN),
+def test_CO_5_next_after_reveal_in_run_phase_goes_straight_to_next_challenge():
+    # 짝이 되는 판정 단계에서 next를 누른 것과 같다. 빈 판정 화면을 거치지 않는다.
+    for run_phase, role, result, after in [
+        (Phase.WARMUP_RUN, "unit", {"unit": "u2", "area": "a1"}, Phase.UNIT_RUN),
+        (Phase.UNIT_RUN, "unit", {"unit": "u2", "area": "a1"}, Phase.UNIT_RUN),
+        (Phase.COMBO_RUN, "why", {"question": "why does it work"}, Phase.WHY_ANSWER),
     ]:
         st = replace(state_in(run_phase, rung=3, runs=True), hint_text="the answer")
-        r = step_first(st, "next", ctx_for())
-        assert r.need_ai is None and r.error is None
-        assert r.state.phase is judged
-        # 새 과제가 아니므로 정답 공개 표시와 실행 기록이 남는다
-        assert r.state.hint_rung == 3 and r.state.runs == st.runs
-        assert r.record.phase_before is run_phase and r.record.hint_rung == 3
+        r = go(st, "next", ctx_for(), role, result)
+        assert r.error is None
+        assert r.state.phase is after
+        # 새 과제가 제시되었으므로 과제별 값이 처음으로 돌아간다 (CO-3)
+        assert r.state.hint_rung == 0 and r.state.runs == ()
+        assert r.record.phase_before is run_phase and r.record.action == "next"
 
 
 def test_CO_5_hold_then_next_moves_on():

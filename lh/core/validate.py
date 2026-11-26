@@ -166,7 +166,8 @@ def _check_unit(data: dict[str, Any], ctx: ValidateCtx) -> Optional[str]:
     """CO-11, CO-15, CO-16."""
     cfg = ctx.cfg
     unit = data["unit"]
-    if not re.search(cfg.unit_rule.pattern, unit):
+    # CO-15 단위 전체가 맞아야 한다. 과목 pattern에 ^와 $가 빠져도 일부만 맞는 단위를 통과시키지 않는다.
+    if not re.fullmatch(cfg.unit_rule.pattern, unit):
         return "unit_pattern_mismatch"
     if any(tok in cfg.unit_rule.deny_tokens for tok in unit.split()):
         return "unit_deny_token"
