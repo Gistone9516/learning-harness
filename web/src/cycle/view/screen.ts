@@ -1,0 +1,138 @@
+// 사이클 화면 뼈대: 상단 줄, 터미널, 시트를 묶고 WebSocket과 store를 잇는다(WB-3 이하).
+// 판단은 순수 모듈에 있고 여기서는 이벤트를 걸고 값을 적용한다.
+
+import type { Api } from "../api";
+import { createController } from "../controller";
+import { createDraftStore } from "../draft";
+import { createKeyPad } from "../keypad";
+import { isWide, sheetHeightPx } from "../keyboard";
+import { nextOpen, verdictArrived } from "../sheet-open";
+import { createSocket, wsUrl } from "../socket";
+import { S } from "../strings.ko";
+import type { Store } from "../store";
+import type { Timers } from "../timers";
+import type { CycleState } from "../types";
+import { fontSizeFor, mountTerminal } from "../../parts/terminal";
+import { el } from "./dom";
+import { createHeader } from "./header";
+import { createKeyBar } from "./keys";
+import { createNotice } from "./notice";
+import { createSheet } from "./sheet";
+import { bindViewport, type ViewportInfo } from "./viewport";
+
+export interface ScreenDeps {
+  subject: string;
+  api: Api;
+  store: Store;
+  timers: Timers;
+  getToken: () => string | null;
+  onAuthLost: () => void;
+}
+
+export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
+  const { store, timers } = deps;
+  store.reset();
+
+  const drafts = createDraftStore(localStorage, timers);
+  const ctrl = createController({
+    subject: deps.subject,
+    api: deps.api,
+    store,
+    drafts,
+    timers,
+    onAuthLost: deps.onAuthLost,
+    onMessage: (t) => store.pushNote(t),
+  });
+  const pad = createKeyPad();
+
+  const termHost = el("div", { class: "cy-term" });
+  const header = createHeader({ timers, onInsert: (t) => term.insert(t) });
+  const notice = createNotice({ store, timers, onRetryReset: () => void ctrl.resetVm() });
+  const sheet = createSheet(ctrl);
+  const keyBar = createKeyBar(pad, (d) => socket.send({ t: "in", d }));
+  const body = el("div", { class: "cy-body" }, notice.root, termHost);
+  const frame = el("div", { class: "cy-frame" }, header.root, body, keyBar.root, sheet.root);
+  root.replaceChildren(frame);
+
+  const term = mountTerminal(termHost, { fontSize: fontSizeFor(isWide(window.innerWidth)) });
+  term.onData((d) => socket.send({ t: "in", d: pad.filter(d) }));
+  term.onResize((cols, rows) => socket.send({ t: "resize", cols, rows }));
+
+  const socket = createSocket({
+    url: wsUrl(location, deps.subject),
+    getToken: deps.getToken,
+    timers,
+    handlers: {
+      onOpen: () => store.beginConnection(),
+      onDown: () => store.pushNote(S.socketDown),
+      onMessage: (m) => {
+        switch (m.t) {
+          case "out": return term.write(m.d);
+          case "state": store.applyState(m.s, m.rev); return;
+          case "run": return store.addRun(m.r);
+          case "vm": return store.setVm(m.v, m.detail);
+          case "note": store.pushNote(m.d); return;
+        }
+      },
+    },
+  });
+
+  // 시트 접힘과 펼침(WB-4)
+  let open = false;
+  let vp: ViewportInfo = { keyboardUp: false, visibleHeight: window.innerHeight, windowHeight: window.innerHeight };
+  let prev: CycleState | null = null;
+
+  const layout = (): void => {
+    const wide = isWide(window.innerWidth);
+    frame.classList.toggle("is-wide", wide);
+    const h = sheetHeightPx({ open, keyboardUp: vp.keyboardUp, windowHeight: vp.windowHeight, visibleHeight: vp.visibleHeight });
+    frame.style.setProperty("--sheet-h", wide ? "auto" : `${h}px`);
+    sheet.root.classList.toggle("is-open", open || wide);
+    keyBar.root.hidden = !(vp.keyboardUp && !wide);
+    // 터미널은 남은 높이를 쓰므로 레이아웃이 자리를 잡은 뒤 크기를 맞춘다
+    requestAnimationFrame(() => term.fit());
+  };
+
+  const setOpen = (ev: Parameters<typeof nextOpen>[1]): void => {
+    open = nextOpen(open, ev);
+    layout();
+  };
+  sheet.handle.addEventListener("click", () => setOpen(open ? "handle_down" : "handle_up"));
+  sheet.textarea.addEventListener("focus", () => setOpen("focus_input"));
+
+  const renderAll = (): void => {
+    const snap = store.get();
+    notice.render(snap);
+    if (!snap.state) return;
+    header.render(snap.state);
+    sheet.render(snap.state);
+    keyBar.sync();
+    if (verdictArrived(prev, snap.state)) setOpen("verdict_arrived");
+    prev = snap.state;
+  };
+  const offStore = store.subscribe(renderAll);
+  const offCtrl = ctrl.subscribe(renderAll);
+  const offVp = bindViewport(frame, (v) => {
+    vp = v;
+    layout();
+  });
+  const onResize = (): void => layout();
+  window.addEventListener("resize", onResize);
+  layout();
+
+  // 처음 상태. WebSocket의 state가 먼저 오면 이 응답은 버려진다
+  void deps.api.state(deps.subject).then((r) => {
+    if (r.ok) store.applyFetched(r.value);
+    else if (r.error === "E_AUTH") deps.onAuthLost();
+  });
+
+  return () => {
+    drafts.flush();
+    offStore();
+    offCtrl();
+    offVp();
+    window.removeEventListener("resize", onResize);
+    socket.close();
+    term.dispose();
+  };
+}

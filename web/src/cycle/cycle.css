@@ -1,0 +1,102 @@
+/*
+ * 사이클 화면 스타일(WB-3 이하). 색과 글꼴은 tokens.css의 --lh-* 토큰만 쓴다(WB-21).
+ * 굵은 글씨는 과제 한 줄 하나뿐이고 그림자는 시트 위쪽 하나뿐이다(WB-22).
+ */
+html, body, #app { margin: 0; height: 100%; background: var(--lh-bg); color: var(--lh-ink); font-family: var(--lh-font-ui); font-weight: 400; }
+button, textarea, input { font: inherit; color: inherit; font-weight: 400; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+.cy-faint { color: var(--lh-ink-faint); font-size: 13px; margin: 0; }
+.cy-page { max-width: 420px; margin: 0 auto; padding: calc(32px + env(safe-area-inset-top)) var(--lh-s4) var(--lh-s4); display: flex; flex-direction: column; gap: var(--lh-s3); }
+.cy-page-title { font-size: 20px; font-weight: 400; margin: 0; }
+.cy-list { display: flex; flex-direction: column; gap: var(--lh-s2); }
+.cy-card { text-align: left; padding: var(--lh-s4); border: 1px solid var(--lh-line); border-radius: var(--lh-r); background: var(--lh-surface); }
+.cy-input { padding: var(--lh-s3); border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-sm); background: var(--lh-surface); }
+.cy-btn { padding: var(--lh-s3) var(--lh-s4); border: 0; border-radius: var(--lh-r-sm); background: var(--lh-primary); color: var(--lh-on-primary); }
+
+/* 뼈대. 높이는 100dvh, 키보드가 올라오면 --vvh로 줄인다(WB-3) */
+.cy-frame {
+  --sheet-h: 72px;
+  position: relative; display: flex; flex-direction: column;
+  height: 100dvh; height: var(--vvh, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box; overflow: hidden; background: var(--lh-bg);
+}
+:root[data-keyboard="up"] .cy-frame { position: fixed; left: 0; right: 0; top: var(--vv-top, 0); padding-bottom: 0; }
+
+.cy-header { flex: none; padding: var(--lh-s2) var(--lh-s4) var(--lh-s3); background: var(--lh-surface); border-bottom: 1px solid var(--lh-line); position: relative; }
+.cy-dots { display: flex; gap: var(--lh-s2); align-items: center; padding-bottom: var(--lh-s2); }
+.cy-dot { width: 12px; height: 12px; padding: 0; border-radius: var(--lh-r-pill); border: 1px solid var(--lh-primary); background: transparent; }
+.cy-dot.is-done { background: var(--lh-primary-soft); border-color: var(--lh-primary-line); }
+.cy-dot.is-current { background: var(--lh-primary); }
+.cy-bubble { position: absolute; top: 28px; left: var(--lh-s4); z-index: 3; padding: var(--lh-s1) var(--lh-s3); border-radius: var(--lh-r-xs); background: var(--lh-ink); color: var(--lh-surface); font-size: 12px; }
+.cy-task-row { display: flex; align-items: flex-start; gap: var(--lh-s2); }
+.cy-task { flex: 1; min-width: 0; text-align: left; padding: 0; border: 0; background: transparent; font-weight: 700; font-size: 16px; }
+.cy-task.is-tappable { font-family: var(--lh-font-mono); color: var(--lh-primary-strong); }
+.cy-task-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+.cy-task-text.is-open { display: block; -webkit-line-clamp: unset; }
+.cy-expand { flex: none; border: 0; background: transparent; color: var(--lh-ink-faint); padding: 0 var(--lh-s2); }
+
+.cy-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cy-band { flex: none; display: flex; align-items: center; gap: var(--lh-s3); padding: var(--lh-s2) var(--lh-s4); background: var(--lh-amber-bg); color: var(--lh-amber-ink); font-size: 13px; }
+.cy-band-text { flex: 1; }
+.cy-band-btn { border: 1px solid var(--lh-amber-line); border-radius: var(--lh-r-xs); background: transparent; padding: var(--lh-s1) var(--lh-s3); color: inherit; }
+.cy-term { flex: 1; min-height: 0; background: var(--lh-code-bg); padding: var(--lh-s2); overflow: hidden; }
+
+.cy-keys { flex: none; display: flex; gap: var(--lh-s1); padding: var(--lh-s1) var(--lh-s2); background: var(--lh-surface-sunk); border-top: 1px solid var(--lh-line); overflow-x: auto; }
+.cy-key { flex: 1 0 auto; min-width: 34px; padding: var(--lh-s2); border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-xs); background: var(--lh-surface); font-size: 13px; }
+.cy-key.is-armed { background: var(--lh-primary); color: var(--lh-on-primary); border-color: var(--lh-primary); }
+
+/* 시트. 그림자는 위쪽 하나뿐이다(WB-22) */
+.cy-sheet {
+  flex: none; height: var(--sheet-h); overflow-y: auto; box-sizing: border-box;
+  background: var(--lh-surface); border-radius: var(--lh-r) var(--lh-r) 0 0;
+  box-shadow: 0 -6px 20px rgba(20, 30, 50, 0.08);
+  padding: 0 var(--lh-s4) var(--lh-s3);
+  display: flex; flex-direction: column; gap: var(--lh-s2);
+}
+.cy-handle { flex: none; border: 0; background: transparent; padding: var(--lh-s2) 0; display: flex; justify-content: center; }
+.cy-handle-bar { width: 40px; height: 4px; border-radius: var(--lh-r-pill); background: var(--lh-line-strong); }
+.cy-top { display: flex; align-items: baseline; gap: var(--lh-s2); flex-wrap: wrap; font-size: 14px; }
+.cy-top-text { color: var(--lh-ink-soft); }
+.cy-vdot { width: 10px; height: 10px; border-radius: var(--lh-r-pill); align-self: center; background: var(--lh-ink-faint); }
+.cy-vdot.is-correct { background: var(--lh-ok); }
+.cy-vdot.is-partial { background: var(--lh-primary); }
+.cy-vdot.is-wrong { background: var(--lh-bad); }
+.cy-vdot.is-hold { background: var(--lh-ink-faint); }
+.cy-hint { font-size: 13px; color: var(--lh-ink-mid); background: var(--lh-surface-sunk); border-radius: var(--lh-r-xs); padding: var(--lh-s2) var(--lh-s3); }
+.cy-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-s2); font-size: 13px; background: var(--lh-bad-soft); border: 1px solid var(--lh-bad-line); border-radius: var(--lh-r-xs); padding: var(--lh-s2) var(--lh-s3); }
+.cy-compare { font-size: 13px; background: var(--lh-surface-sunk); border-radius: var(--lh-r-xs); padding: var(--lh-s2) var(--lh-s3); }
+.cy-cmp-h { color: var(--lh-ink-faint); font-size: 12px; }
+.cy-cmp-b, .cy-run-out { margin: 0; white-space: pre-wrap; word-break: break-all; font-family: var(--lh-font-mono); font-size: 12px; }
+.cy-runs-toggle { align-self: flex-start; border: 0; background: transparent; padding: 0; font-size: 12px; color: var(--lh-ink-faint); }
+.cy-runs { display: flex; flex-direction: column; gap: var(--lh-s2); }
+.cy-run { background: var(--lh-code-bg); border: 1px solid var(--lh-code-border); border-radius: var(--lh-r-xs); padding: var(--lh-s2) var(--lh-s3); }
+.cy-run-cmd { font-family: var(--lh-font-mono); font-size: 12px; color: var(--lh-code-ink); }
+.cy-more-link { border: 0; background: transparent; padding: 0; font-size: 12px; color: var(--lh-primary); }
+.cy-label { font-size: 12px; color: var(--lh-ink-faint); }
+.cy-textarea { width: 100%; box-sizing: border-box; resize: none; min-height: 64px; padding: var(--lh-s3); border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-sm); background: var(--lh-surface-soft); font-size: 16px; }
+.cy-actions { display: flex; align-items: center; gap: var(--lh-s3); margin-top: auto; }
+.cy-more { flex: none; width: 36px; height: 36px; border: 1px solid var(--lh-line); border-radius: var(--lh-r-pill); background: transparent; color: var(--lh-ink-mid); }
+.cy-primary { flex: 1; padding: var(--lh-s3) var(--lh-s4); border: 0; border-radius: var(--lh-r-sm); background: var(--lh-primary); color: var(--lh-on-primary); font-size: 16px; }
+.cy-wait { flex: 1; display: flex; justify-content: center; gap: 6px; }
+.cy-wait i { width: 7px; height: 7px; border-radius: var(--lh-r-pill); background: var(--lh-ink-faint); animation: cy-pulse 1.2s ease-in-out infinite; }
+.cy-wait i:nth-child(2) { animation-delay: 0.15s; }
+.cy-wait i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes cy-pulse { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+.cy-btn-small { border: 1px solid var(--lh-bad-line); border-radius: var(--lh-r-xs); background: var(--lh-surface); padding: var(--lh-s1) var(--lh-s3); }
+.cy-btn-small.is-quiet { border-color: var(--lh-line-strong); color: var(--lh-ink-mid); }
+.cy-menu { background: var(--lh-surface); border: 1px solid var(--lh-line); border-radius: var(--lh-r-sm); display: flex; flex-direction: column; }
+.cy-menu-item { text-align: left; border: 0; background: transparent; padding: var(--lh-s3) var(--lh-s4); border-bottom: 1px solid var(--lh-line-soft); }
+.cy-menu-item:last-child { border-bottom: 0; }
+.cy-menu-ask { padding: var(--lh-s3) var(--lh-s4); font-size: 13px; }
+.cy-menu-row { display: flex; gap: var(--lh-s2); padding: 0 var(--lh-s4) var(--lh-s3); }
+
+/* PC(WB-5): 시트가 오른쪽 패널로 바뀐다. 나머지는 같다 */
+.cy-frame.is-wide { display: grid; grid-template-columns: 1fr 360px; grid-template-rows: auto 1fr; }
+.cy-frame.is-wide .cy-header { grid-column: 1 / 3; }
+.cy-frame.is-wide .cy-body { grid-column: 1; grid-row: 2; }
+.cy-frame.is-wide .cy-keys { display: none; }
+.cy-frame.is-wide .cy-sheet { grid-column: 2; grid-row: 2; height: auto; border-radius: 0; box-shadow: none; border-left: 1px solid var(--lh-line); }
+.cy-frame.is-wide .cy-handle { display: none; }
