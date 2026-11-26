@@ -110,13 +110,13 @@ parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Ok(dict) | Reject(reason: str
 
 ```
 "unit_rule": {
-  "pattern": "^[a-z][a-z0-9._-]*( [^\\n]*)?$",
+  "pattern": "^[a-z][a-z0-9._-]*( [ -~]*)?$",
   "deny_tokens": ["rm", "mkfs", "dd", "shutdown", "reboot"],
   "exists_check": true
 }
 ```
 
-- **CO-15** `pattern`은 단위 전체에 대한 정규식이다. `deny_tokens`는 공백으로 나눈 토큰 중 하나라도 같으면 거부한다.
+- **CO-15** `pattern`은 단위 전체에 대한 정규식이다. 명령어 과목은 인쇄 가능한 ASCII만 허용해야 한다(예시의 `[ -~]`). 실제 sonnet 시험(2026-11-26)에서 `[^\n]*`로 두었더니 "ip addr show 명령으로 내 컴퓨터의 IP 주소를 확인하기"처럼 학습자 언어 설명이 붙은 단위가 통과했다. 고정 규칙 11번(단위에는 단위만)과 함께 두 겹으로 막는다. `deny_tokens`는 공백으로 나눈 토큰 중 하나라도 같으면 거부한다.
 - **CO-16** `exists_check`가 참이고 VM이 `ready`면 server가 `vm`에 첫 토큰의 존재를 물어(VM-9) 없으면 거부한다. VM이 `ready`가 아니면 이 검사를 건너뛴다. 결과는 `ValidateCtx.unit_exists`(`True`, `False`, `None`)로 넘긴다.
 
 ## 5. 프롬프트 조립 (prompt.py)
