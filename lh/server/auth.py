@@ -20,10 +20,19 @@ TOKEN_KEY: "web.AppKey[str]" = web.AppKey("lh_token", str)
 
 
 def token_ok(supplied: Optional[str], expected: str) -> bool:
-    """상수 시간 비교. 길이가 달라도 같은 방식으로 비교해 시간으로 길이를 알아내지 못하게 한다."""
+    """상수 시간 비교. 길이가 달라도 같은 방식으로 비교해 시간으로 길이를 알아내지 못하게 한다.
+
+    expected는 쉼표로 나열한 여러 토큰일 수 있다(기기마다 하나, SV-1). 모든 토큰과 비교해
+    어느 토큰에서 맞았는지가 걸린 시간으로 드러나지 않게 한다.
+    """
     if not isinstance(supplied, str) or not expected:
         return False
-    return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+    got = supplied.encode("utf-8")
+    ok = False
+    for tok in (t.strip() for t in expected.split(",")):
+        if tok and hmac.compare_digest(got, tok.encode("utf-8")):
+            ok = True
+    return ok
 
 
 def bearer_token(header: str) -> Optional[str]:

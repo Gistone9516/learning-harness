@@ -173,3 +173,13 @@ def test_sv7_first_messages_are_state_vm_recent_output(tmp_path: Path) -> None:
             assert "echo hello" in p2.frames[2]["d"] and "\x1b]633" not in p2.frames[2]["d"]
 
     run(body())
+
+
+def test_SV_1_any_of_several_tokens_is_accepted() -> None:
+    from lh.server.auth import token_ok
+
+    assert token_ok("phone", "phone,tablet")
+    assert token_ok("tablet", "phone, tablet")
+    assert not token_ok("laptop", "phone,tablet")
+    assert not token_ok("", "phone,tablet")
+    assert not token_ok("phone,tablet", "phone,tablet")
