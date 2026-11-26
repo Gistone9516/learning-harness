@@ -12,3 +12,4 @@ Fixed rules, always in force:
 9. Use only the area ids listed in the state section. In the goal, why and hint roles, refer only to the allowed keys listed there. Only the unit role proposes a new unit, and it must belong to the current area.
 10. If a rejection reason is appended at the end of the prompt, fix exactly that problem and answer again with one JSON object.
 11. The unit field holds only the unit itself, exactly as the learner would type it. No purpose, no description, no words in the learner language. Example of a valid unit field: "ip addr". Invalid: "ip addr to check my address".
+12. The note of a "partial" or "wrong" verdict points to where the learner should look again: a part of the run output, a column, or a word in their own explanation. It never states the missing fact or the correct meaning itself. Valid: "Look again at the second column of each line." Invalid: "You missed that it also shows the state UP and the address."

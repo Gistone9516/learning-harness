@@ -269,3 +269,22 @@ describe("WB-13 WB-14 대기와 실패", () => {
     expect(m.inputTitle).toBe(S.titleDispute);
   });
 });
+
+describe("WB-8b 다음만 남으면 입력 칸을 숨김", () => {
+  it.each(["correct", "hold"] as const)("WB-8b 판정이 %s이면 입력 칸이 없다", (verdict) => {
+    const m = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v(verdict) }), ui);
+    expect(m.primary?.kind).toBe("next");
+    expect(m.inputTitle).toBeNull();
+    expect(m.showRunsSummary).toBe(false);
+  });
+
+  it("WB-8b 부분 판정이면 입력 칸이 남는다", () => {
+    const m = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v("partial") }), ui);
+    expect(m.inputTitle).not.toBeNull();
+  });
+
+  it("WB-8b 이의 모드에서는 다시 나타난다", () => {
+    const m = deriveSheet(makeState({ phase: "unit_explain", last_verdict: v("correct") }), { ...ui, disputing: true });
+    expect(m.inputTitle).not.toBeNull();
+  });
+});

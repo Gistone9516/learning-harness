@@ -155,6 +155,10 @@ export function deriveSheet(s: CycleState, ui: SheetUi): SheetModel {
   const base = byPhase(s, s.busy);
   let { top, inputTitle, primary } = base;
 
+  // WB-8b 다음으로 넘어가는 것만 남았으면(맞음, 보류, 정답 공개 뒤) 입력 칸을 숨긴다.
+  // 쓸 일이 없는 칸이 남아 있으면 다시 써야 하는지 헷갈리게 한다 (실제 화면 점검, 2026-11-26).
+  if (primary?.kind === "next") inputTitle = null;
+
   // 이의 모드(WB-8): 입력 칸 제목과 주 버튼을 바꾼다
   const disputing = ui.disputing && canDispute(s);
   if (disputing) {

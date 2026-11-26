@@ -64,6 +64,9 @@ install -m 644 -o learner -g learner "$HERE/lh-shell.sh" /home/learner/.lh-shell
 LINE='[ -f ~/.lh-shell.sh ] && . ~/.lh-shell.sh'
 grep -qxF "$LINE" /home/learner/.bashrc || echo "$LINE" >> /home/learner/.bashrc
 
+# 접속할 때마다 나오는 업데이트, ESM 안내문을 끈다. 학습과 무관한 글이 터미널 절반을 차지한다.
+install -m 644 -o learner -g learner /dev/null /home/learner/.hushlogin
+
 systemctl enable --now ssh >/dev/null 2>&1 || true
 # 방금 쓴 내용을 디스크에 내린다. 이 직후 VM을 전원 끄기로 꺼도 파일이 비지 않게 한다.
 sync
