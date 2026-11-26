@@ -18,6 +18,8 @@ _DENY = ["영어", "영작", "토익", "토플", "단어", "문법", "숙어"]
 _SCAN = [os.path.join(_LH), os.path.join(_ROOT, "web", "src", "cycle")]
 _EXT = (".py", ".ts", ".txt")
 _SKIP_DIRS = {"tests", "__pycache__", "node_modules"}
+# web은 테스트 파일을 코드 옆에 둔다. 테스트 문장은 키트 코드가 아니므로 tests 폴더처럼 뺀다.
+_SKIP_SUFFIX = (".test.ts",)
 
 
 def _extra_deny() -> list[str]:
@@ -34,7 +36,7 @@ def _kit_files():
         for dp, dn, fns in os.walk(base):
             dn[:] = [d for d in dn if d not in _SKIP_DIRS]
             for fn in fns:
-                if fn.endswith(_EXT):
+                if fn.endswith(_EXT) and not fn.endswith(_SKIP_SUFFIX):
                     yield os.path.join(dp, fn)
 
 

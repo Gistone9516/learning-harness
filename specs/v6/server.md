@@ -36,7 +36,9 @@
 | `GET /api/health` | | `{ ok: true }` (토큰 불필요) |
 | `GET /api/subjects` | | `{ id, label }[]` |
 | `GET /api/s/{id}/state` | | CycleState |
-| `POST /api/s/{id}/act` | `{ seq, action, text? }` | CycleState 또는 오류 |
+| `POST /api/s/{id}/act` | `{ seq, action, text? }` | `{ state: CycleState, rev }` 또는 오류 |
+
+- `GET /api/s/{id}/state`도 `{ state, rev }`로 돌려준다. `E_STALE` 오류 본문은 `{ error, detail, state, rev }`이다(web 구현에서 확정, 2026-11-26).
 
 - **SV-4** 과목마다 직전에 받아들인 요청(`seq`를 올린 요청)의 (`seq`, `action`, `text`)와 그 응답을 기억한다. 오류나 기본 문구로 끝난 응답은 기억하지 않으므로, 같은 요청을 다시 보내면 새로 처리된다. 같은 세 값이 다시 오면(두 번 누름, 재전송) 처리하지 않고 그 응답을 그대로 돌려준다. 이 검사를 먼저 하고, 그다음 `seq`가 현재 `state.seq`와 다르면 `E_STALE`과 현재 상태를 함께 돌려준다.
 - **SV-4a** `reset_vm`은 `core.step`에 넣지 않고 `vm.snapshot.reset()`을 배경으로 시작한 뒤 현재 상태를 돌려준다. 실행 단계의 `submit`은 VmState가 `ready`가 아니면 `core.step` 전에 `E_VM`을 돌려준다.
