@@ -182,7 +182,10 @@ export function deriveSheet(s: CycleState, ui: SheetUi, input = ""): SheetModel 
   // WB-8b 다음 말고 할 일이 없으면(맞음, 보류, 정답 공개 뒤) 입력 칸을 숨긴다.
   // 쓸 일이 없는 칸이 남아 있으면 다시 써야 하는지 헷갈리게 한다 (실제 화면 점검, 2026-11-26).
   // 부분 판정은 주 버튼이 다음이어도 다시 설명할 수 있으므로 입력 칸을 남긴다.
-  const partialKeep = s.last_verdict?.verdict === "partial" && s.hint_rung !== 3 && s.phase !== "warmup_result";
+  // 다만 도착지 설명이 붙었으면 이미 도착지를 본 것이라 다시 설명할 이유가 없다(WB-27).
+  const partialKeep =
+    s.last_verdict?.verdict === "partial" && s.hint_rung !== 3 && s.phase !== "warmup_result" && s.arrival === null;
+  if (s.arrival !== null && primary?.kind === "send") primary = { kind: "next", label: S.btnNext, locked: s.busy };
   if (primary?.kind === "next" && !partialKeep) inputTitle = null;
 
   // 이의 모드(WB-8): 입력 칸 제목과 주 버튼을 바꾼다

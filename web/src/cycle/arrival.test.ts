@@ -124,3 +124,16 @@ describe("WB-27 다음 버튼과 도착지", () => {
     expect(store.get().state?.arrival).not.toBeNull();
   });
 });
+
+describe("WB-27 도착지 뒤에는 다음만", () => {
+  it("WB-27 부분 판정에 도착지 설명이 붙으면 입력 칸을 숨기고 다음만 남긴다", () => {
+    const st = makeState({
+      phase: "unit_explain",
+      last_verdict: { verdict: "partial", good: "g", look: "l", terms: [] },
+      arrival: { summary: "s", sections: [{ title: "t", body: "b" }], terms: [] },
+    });
+    const m = deriveSheet(st, { disputing: false, confirmReveal: false }, "쓰던 글");
+    expect(m.primary?.kind).toBe("next");
+    expect(m.inputTitle).toBeNull();
+  });
+});
