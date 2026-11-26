@@ -87,6 +87,7 @@ def recover_state(
         phase=last.phase_after,
         challenge=last.challenge,
         prediction=last.prediction,
+        arrival=last.arrival,
         last_verdict=_last_verdict(records),
         notice=notice,
         hint_rung=last.hint_rung,

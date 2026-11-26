@@ -7,6 +7,8 @@ from typing import Any, Optional
 from lh.core.defaults import load_config
 from lh.core.machine import new_state
 from lh.core.types import (
+    Arrival,
+    ArrivalSection,
     Card,
     CardKind,
     CardStatus,
@@ -25,6 +27,7 @@ from lh.core.types import (
 )
 
 NOW = "2026-11-26T12:00:00+00:00"
+SOME_ARRIVAL = Arrival("one line", (ArrivalSection("what", "body"),), ())
 
 
 def make_cfg(**over: Any) -> SubjectConfig:
@@ -80,9 +83,14 @@ def state_in(
     runs: bool = False,
     disputed: bool = False,
     prediction: Optional[str] = None,
+    arrival: Any = "auto",
 ) -> CycleState:
+    """arrival이 "auto"면 판정이 맞음이거나 정답이 공개된 대상 과제(unit, why)에는 도착지 설명이 이미 있는 것으로 둔다.
+    도착지 설명이 없는 상태를 시험하려면 None을 넘긴다 (CO-4b)."""
     cfg = cfg or make_cfg()
     st = new_state("subj", cfg)
+    if arrival == "auto":
+        arrival = SOME_ARRIVAL if kind in ("unit", "why") else None
     return replace(
         st,
         phase=phase,
@@ -93,6 +101,7 @@ def state_in(
         runs=(run(),) if runs else (),
         disputed=disputed,
         prediction=prediction,
+        arrival=arrival,
         seq=5,
         vm=VmState.READY,
     )
@@ -145,4 +154,4 @@ def step_first(state: CycleState, action: str, ctx: StepCtx, text: Optional[str]
 def verdict_result(v: str, good: str = "g", look: Optional[str] = "l", terms: tuple = ()) -> dict[str, Any]:
     if v == "correct" and look == "l":
         look = None
-    return {"verdict": v, "good": good, "look": look, "terms": list(terms)}
+    return {"intent": "explain", "verdict": v, "good": good, "look": look, "terms": list(terms)}

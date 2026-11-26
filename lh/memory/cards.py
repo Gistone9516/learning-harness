@@ -79,7 +79,8 @@ def _apply_verdict(acc: _Acc, rec: TurnRecord) -> None:
 def derive_cards(records: Iterable[TurnRecord]) -> dict[str, Card]:
     """ME-5 턴 기록에서 카드 머리 필드를 계산한다. 파일을 읽지 않는 순수 함수다.
 
-    정답 공개는 action이 reveal_confirm인 기록이다 (hint_rung 3). 그 다음 next 기록은
+    정답 공개는 action이 reveal_confirm이나 giveup인 기록이다 (hint_rung 3).
+    도착지 설명을 만든 arrive 기록은 판정이 없어 카드 상태를 바꾸지 않는다 (CO-4b). 그 다음 next 기록은
     hint_rung가 0으로 돌아가므로 공개로 세지 않는다.
     """
     accs: dict[str, _Acc] = {}
@@ -96,7 +97,7 @@ def derive_cards(records: Iterable[TurnRecord]) -> dict[str, Card]:
             acc.uses = tuple(sorted(ch.uses))
         if ch.kind not in _STATUS_KINDS:
             continue  # why 판정은 status와 fails를 바꾸지 않는다
-        if rec.action == Action.REVEAL_CONFIRM.value:
+        if rec.action in (Action.REVEAL_CONFIRM.value, Action.GIVEUP.value):
             acc.reveals += 1
             acc.status = CardStatus.FAILED
         _apply_verdict(acc, rec)

@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from .types import AiRole, CycleState, Phase, SubjectConfig, VerdictReply
+from .types import AiRole, CycleState, Phase, RunRecord, SubjectConfig, VerdictReply
 
 VARIABLE_MARK = "=== VARIABLE ==="
 
@@ -24,8 +24,13 @@ _CONTRACT = (
     ("unit", '{"unit": str, "area": str}', "unit_chars"),
     (
         "verdict",
-        '{"verdict": "correct"|"partial"|"wrong"|"hold", "good": str, "look": str|null, "terms": str[]}',
+        '{"intent": "explain"|"hint"|"giveup", "verdict": "correct"|"partial"|"wrong"|"hold", "good": str, "look": str|null, "terms": str[]}',
         "good_chars",
+    ),
+    (
+        "arrive",
+        '{"summary": str, "sections": {"title": str, "body": str}[], "terms": str[]}',
+        "summary_chars",
     ),
     ("goal", '{"goal": str, "uses": str[]}', "goal_chars"),
     ("why", '{"question": str}', "question_chars"),
@@ -69,6 +74,10 @@ _INSTRUCTION: dict[str, str] = {
         "<context> shows where the learner saw it. Do not describe what the current unit does."
     ),
     "reveal": "Role reveal: give the answer to the current challenge.",
+    "arrive": (
+        "Role arrive: write the destination explanation for the current challenge, using the "
+        "run output, the learner's explanations, the verdict history and the reference material below."
+    ),
     "card": "Role card: summarize the learner's understanding as gist and list what is missing, "
         "using the verdict look in the history as the basis.",
 }
@@ -92,6 +101,9 @@ class PromptCtx:
     # term 역할 입력 (CO-17 8번)
     term_text: Optional[str] = None
     term_context: Optional[str] = None
+    # arrive 역할 입력 (CO-17 8번). 이번 과제의 실행 기록과 학습자 설명들
+    arrive_runs: tuple[RunRecord, ...] = ()
+    learner_texts: tuple[str, ...] = ()
 
 
 @lru_cache(maxsize=1)
@@ -110,6 +122,12 @@ def build_prefix(cfg: SubjectConfig) -> str:
     contract.append(
         f"- verdict look: max {cfg.limits.look_chars}; terms: at most {cfg.limits.terms_max} items, "
         f"each max {cfg.limits.term_chars}"
+    )
+
+    contract.append(
+        f"- arrive sections: 1 to {cfg.limits.sections_max} items, title max {cfg.limits.section_title_chars}, "
+        f"body max {cfg.limits.section_body_chars} (line breaks allowed in body only); "
+        f"terms: at most {cfg.limits.arrival_terms_max} items"
     )
 
     subject = [f"Learner language: {cfg.language}", f"Persona: {cfg.persona}"]
@@ -163,8 +181,11 @@ def _input(state: CycleState, ctx: PromptCtx) -> str:
     parts: list[str] = []
     if ctx.learner_text is not None:
         parts.append(f"<learner>{ctx.learner_text}</learner>")
-    if state.runs:
-        body = "\n".join(f"$ {r.cmd}\n{r.output}" for r in state.runs)
+    for t in ctx.learner_texts:
+        parts.append(f"<learner>{t}</learner>")
+    runs = state.runs or ctx.arrive_runs
+    if runs:
+        body = "\n".join(f"$ {r.cmd}\n{r.output}" for r in runs)
         parts.append(f"<run>\n{body}\n</run>")
     if ctx.reference:
         parts.append(f"<reference>\n{ctx.reference}\n</reference>")

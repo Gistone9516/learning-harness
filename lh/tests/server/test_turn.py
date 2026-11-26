@@ -136,7 +136,7 @@ def test_sv8_runs_before_new_challenge_are_dropped_and_keep_is_applied(tmp_path:
             await h.act(1, "submit", "x")
             await h.act(2, "submit", "y")
             gate = h.ai.gates["unit"] = asyncio.Event()
-            first = asyncio.ensure_future(h.act(3, "next"))
+            first = asyncio.ensure_future(h.act(4, "next"))
             await wait_until(lambda: h.sub().busy, what="busy")
             await p.send({"t": "in", "d": "echo stale\r"})
             await p.wait(lambda f: f["t"] == "run" and f["r"]["cmd"] == "echo stale")

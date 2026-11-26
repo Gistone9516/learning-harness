@@ -41,11 +41,12 @@ def _repeats(good: str, look: str) -> bool:
 # 역할별 필수 키와 타입 (IF-14). "str", "list", "str_or_null" 세 가지만 쓴다.
 SCHEMAS: dict[AiRole, dict[str, str]] = {
     AiRole.UNIT: {"unit": "str", "area": "str"},
-    AiRole.VERDICT: {"verdict": "str", "good": "str", "look": "str_or_null", "terms": "list"},
+    AiRole.VERDICT: {"intent": "str", "verdict": "str", "good": "str", "look": "str_or_null", "terms": "list"},
     AiRole.GOAL: {"goal": "str", "uses": "list"},
     AiRole.WHY: {"question": "str"},
     AiRole.HINT: {"hint": "str", "terms": "list"},
     AiRole.REVEAL: {"answer": "str"},
+    AiRole.ARRIVE: {"summary": "str", "sections": "sections", "terms": "list"},
     AiRole.CARD: {"gist": "str", "missing": "str_or_null"},
     AiRole.TERM: {"meaning": "str"},
 }
@@ -63,6 +64,7 @@ _LIMIT_KEY: dict[tuple[AiRole, str], str] = {
     (AiRole.WHY, "question"): "question_chars",
     (AiRole.HINT, "hint"): "hint_chars",
     (AiRole.REVEAL, "answer"): "answer_chars",
+    (AiRole.ARRIVE, "summary"): "summary_chars",
     (AiRole.CARD, "gist"): "gist_chars",
     (AiRole.CARD, "missing"): "missing_chars",
 }
@@ -75,8 +77,13 @@ _NON_EMPTY = {
     (AiRole.HINT, "hint"),
     (AiRole.REVEAL, "answer"),
     (AiRole.VERDICT, "good"),
+    (AiRole.ARRIVE, "summary"),
     (AiRole.TERM, "meaning"),
 }
+
+
+# CO-14d 입력 맥락의 값
+INTENTS = ("explain", "hint", "giveup")
 
 
 @dataclass(frozen=True)
@@ -140,6 +147,11 @@ def _check_type(kind: str, v: Any) -> bool:
         return isinstance(v, str)
     if kind == "str_or_null":
         return v is None or isinstance(v, str)
+    if kind == "sections":
+        return isinstance(v, list) and all(
+            isinstance(x, dict) and isinstance(x.get("title"), str) and isinstance(x.get("body"), str)
+            for x in v
+        )
     return isinstance(v, list) and all(isinstance(x, str) for x in v)
 
 
@@ -216,6 +228,34 @@ def _check_terms(terms: list[str], text: str, cfg: SubjectConfig) -> Optional[st
     return None
 
 
+def _check_arrival(data: dict[str, Any], cfg: SubjectConfig) -> Optional[str]:
+    """CO-14e body만 줄바꿈을 허용한다. 백틱 검사는 하지 않는다(도착지 설명은 명령을 보여줘도 된다)."""
+    lim = cfg.limits
+    secs = data["sections"]
+    if not 1 <= len(secs) <= lim.sections_max:
+        return f"sections_count (need 1 to {lim.sections_max})"
+    for sec in secs:
+        title, body = sec["title"], sec["body"]
+        if not title.strip() or "\n" in title or "\r" in title:
+            return "bad:section_title"
+        if len(title) > lim.section_title_chars:
+            return f"too_long:section_title (max {lim.section_title_chars} chars)"
+        if not body.strip():
+            return "empty:section_body"
+        if len(body) > lim.section_body_chars:
+            return f"too_long:section_body (max {lim.section_body_chars} chars)"
+    terms = data["terms"]
+    if len(terms) > lim.arrival_terms_max:
+        return f"too_many_terms (max {lim.arrival_terms_max})"
+    text = data["summary"] + "\n" + "\n".join(sec["body"] for sec in secs)
+    for t in terms:
+        if not t.strip() or "\n" in t or len(t) > lim.term_chars:
+            return f"bad:terms ({t[:10]})"
+        if t not in text:
+            return f"term_not_in_text:{t}"
+    return None
+
+
 def _check_unit(data: dict[str, Any], ctx: ValidateCtx) -> Optional[str]:
     """CO-11, CO-15, CO-16."""
     cfg = ctx.cfg
@@ -265,6 +305,8 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
 
     # CO-10 줄바꿈과 상한
     for key in schema:
+        if schema[key] == "sections":
+            continue  # CO-14e에서 따로 본다
         v = data[key]
         items = v if isinstance(v, list) else [v]
         for item in items:
@@ -300,6 +342,9 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
                 return Reject("uses_needs_two_distinct")
     elif role is AiRole.VERDICT:
         # CO-14
+        # CO-14d intent는 값의 종류만 본다. 어느 쪽이 맞는지는 고정 규칙 17번이 정한다.
+        if data["intent"] not in INTENTS:
+            return Reject(f"bad_intent:{data['intent']}")
         if data["verdict"] not in {v.value for v in Verdict}:
             return Reject(f"bad_verdict:{data['verdict']}")
         # CO-14 good은 언제나 있고 look은 correct일 때만 비어도 된다.
@@ -318,6 +363,10 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
         # CO-14a
         joined = data["good"] + " " + (data["look"] or "")
         bad = _check_terms(data["terms"], joined, cfg)
+        if bad:
+            return Reject(bad)
+    elif role is AiRole.ARRIVE:
+        bad = _check_arrival(data, cfg)
         if bad:
             return Reject(bad)
     elif role is AiRole.TERM:

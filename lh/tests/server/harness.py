@@ -31,14 +31,17 @@ SCRIPTS: dict[str, list[str]] = {
         '{"unit": "gamma three", "area": "a2"}',
     ],
     "verdict": [
-        '{"verdict": "partial", "good": "you saw the output", "look": "how about the second column", "terms": []}',
-        '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}',
-        '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}',
-        '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}',
-        '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}',
+        '{"intent": "explain", "verdict": "partial", "good": "you saw the output", "look": "how about the second column", "terms": []}',
+        '{"intent": "explain", "verdict": "correct", "good": "well seen", "look": null, "terms": []}',
+        '{"intent": "explain", "verdict": "correct", "good": "well seen", "look": null, "terms": []}',
+        '{"intent": "explain", "verdict": "correct", "good": "well seen", "look": null, "terms": []}',
+        '{"intent": "explain", "verdict": "correct", "good": "well seen", "look": null, "terms": []}',
     ],
     "goal": ['{"goal": "do both things together", "uses": ["alpha one", "beta two"]}'],
     "why": ['{"question": "why did that work"}'],
+    "arrive": [
+        '{"summary": "it lists things", "sections": [{"title": "what", "body": "line one\\nline two"}], "terms": []}'
+    ],
     "hint": ['{"hint": "think about alpha again", "terms": []}', '{"hint": "second hint", "terms": []}'],
     "reveal": ['{"answer": "the answer"}'],
     "card": ['{"gist": "learner grasps it", "missing": "one detail"}'],

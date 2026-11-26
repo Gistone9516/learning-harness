@@ -55,6 +55,7 @@ class Action(str, Enum):
     HINT = "hint"
     DISPUTE = "dispute"
     NEXT = "next"
+    GIVEUP = "giveup"
     REVEAL_CONFIRM = "reveal_confirm"
     RESET_VM = "reset_vm"
 
@@ -75,6 +76,7 @@ class AiRole(str, Enum):
     WHY = "why"
     HINT = "hint"
     REVEAL = "reveal"
+    ARRIVE = "arrive"
     CARD = "card"
     TERM = "term"
 
@@ -82,6 +84,9 @@ class AiRole(str, Enum):
 # 이벤트에서만 쓰는 값. Action에 없는 두 가지다.
 EVENT_SYSTEM = "system"
 EVENT_AI = "ai"
+# 내부 이벤트. 도착지 설명 만들기와 힌트 단계 끝에서 온 힌트 요청 안내 (CO-4b, CO-4c)
+EVENT_ARRIVE = "arrive"
+EVENT_HINT_NOTICE = "hint_notice"
 
 # 힌트 단계 (IF-10). 0은 미사용, 3은 정답 공개.
 HINT_NONE = 0
@@ -230,6 +235,39 @@ class VerdictReply:
 
 
 @dataclass(frozen=True)
+class ArrivalSection:
+    title: str
+    body: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"title": self.title, "body": self.body}
+
+
+@dataclass(frozen=True)
+class Arrival:
+    """IF-13c 도착지 설명. 한 줄 요약은 바로 보이고 sections는 펼쳐야 보인다."""
+
+    summary: str
+    sections: tuple[ArrivalSection, ...] = ()
+    terms: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "summary": self.summary,
+            "sections": [s.to_dict() for s in self.sections],
+            "terms": list(self.terms),
+        }
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Arrival":
+        return cls(
+            summary=d["summary"],
+            sections=tuple(ArrivalSection(s["title"], s["body"]) for s in d.get("sections", [])),
+            terms=tuple(d.get("terms") or ()),
+        )
+
+
+@dataclass(frozen=True)
 class AreaStatus:
     id: str
     label: str
@@ -300,6 +338,8 @@ class CycleState:
     vm: VmState
     # IF-13 힌트 문장 안에서 누를 수 있는 용어
     hint_terms: tuple[str, ...] = ()
+    # IF-13c 이번 과제의 도착지 설명. 새 과제가 제시되면 null (CO-3)
+    arrival: Optional[Arrival] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -311,6 +351,7 @@ class CycleState:
             "challenge": self.challenge.to_dict() if self.challenge else None,
             "prediction": self.prediction,
             "last_verdict": self.last_verdict.to_dict() if self.last_verdict else None,
+            "arrival": self.arrival.to_dict() if self.arrival else None,
             "notice": self.notice,
             "hint_rung": self.hint_rung,
             "hint_text": self.hint_text,
@@ -340,6 +381,7 @@ class CycleState:
             challenge=Challenge.from_dict(ch) if ch else None,
             prediction=d.get("prediction"),
             last_verdict=VerdictReply.from_dict(lv) if lv else None,
+            arrival=Arrival.from_dict(d["arrival"]) if d.get("arrival") else None,
             notice=d.get("notice"),
             hint_rung=rung,
             hint_text=d.get("hint_text"),
@@ -363,7 +405,7 @@ class TurnRecord:
     subject: str
     phase_before: Phase
     phase_after: Phase
-    action: str  # Action 값 또는 "system"
+    action: str  # Action 값, "system", "arrive"
     challenge: Optional[Challenge]
     learner_text: Optional[str]
     runs: tuple[RunRecord, ...]
@@ -377,6 +419,8 @@ class TurnRecord:
     ai: tuple[AiMeta, ...]
     # 힌트 문장 안의 누를 수 있는 용어. 옛 기록에는 없다.
     hint_terms: tuple[str, ...] = ()
+    # 이 턴이 끝났을 때의 도착지 설명. 옛 기록에는 없다 (ME-3a가 되살릴 때 쓴다).
+    arrival: Optional[Arrival] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -397,6 +441,7 @@ class TurnRecord:
             "hint_terms": list(self.hint_terms),
             "disputed": self.disputed,
             "prediction": self.prediction,
+            "arrival": self.arrival.to_dict() if self.arrival else None,
             "check": self.check.to_dict() if self.check else None,
             "ai": [a.to_dict() for a in self.ai],
         }
@@ -404,7 +449,7 @@ class TurnRecord:
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "TurnRecord":
         action = d["action"]
-        if action != EVENT_SYSTEM:
+        if action not in (EVENT_SYSTEM, EVENT_ARRIVE):
             action = Action(action).value
         ch, v, vb, ck = d.get("challenge"), d.get("verdict"), d.get("verdict_before"), d.get("check")
         return cls(
@@ -425,6 +470,7 @@ class TurnRecord:
             hint_terms=tuple(d.get("hint_terms") or ()),
             disputed=bool(d.get("disputed", False)),
             prediction=d.get("prediction"),
+            arrival=Arrival.from_dict(d["arrival"]) if d.get("arrival") else None,
             check=CheckResult.from_dict(ck) if ck else None,
             ai=tuple(AiMeta.from_dict(a) for a in d.get("ai", [])),
         )
@@ -523,6 +569,11 @@ class LimitsConfig:
     gist_chars: int
     missing_chars: int
     learner_chars: int
+    summary_chars: int
+    section_title_chars: int
+    section_body_chars: int
+    sections_max: int
+    arrival_terms_max: int
 
 
 @dataclass(frozen=True)

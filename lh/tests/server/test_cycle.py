@@ -40,42 +40,44 @@ def test_full_scripted_cycle(tmp_path: Path) -> None:
             assert r1["state"]["seq"] == 2
 
             code, r2 = await h.act(2, "submit", "better explanation")
-            assert r2["state"]["last_verdict"]["verdict"] == "correct" and r2["state"]["seq"] == 3
+            assert r2["state"]["last_verdict"]["verdict"] == "correct" and r2["state"]["seq"] == 4  # 맞음 뒤에 도착지 설명 턴이 이어진다
+            assert r2["state"]["arrival"] is not None
 
-            code, r3 = await h.act(3, "next")
+            code, r3 = await h.act(4, "next")
             assert r3["state"]["phase"] == "unit_run" and r3["state"]["challenge"]["text"] == "beta two"
             await p.send({"t": "in", "d": "echo again\r"})
             await wait_until(lambda: len(h.sub().state.runs) == 1, what="second run")
-            code, r4 = await h.act(4, "submit", "explain beta")
-            assert r4["state"]["phase"] == "unit_explain" and r4["state"]["seq"] == 5
+            code, r4 = await h.act(5, "submit", "explain beta")
+            assert r4["state"]["phase"] == "unit_explain" and r4["state"]["seq"] == 7
 
             # 검증된 단위가 둘이면 조합 목표가 나온다
-            code, r5 = await h.act(5, "next")
+            code, r5 = await h.act(7, "next")
             assert r5["state"]["phase"] == "combo_run"
             assert r5["state"]["challenge"]["uses"] == ["alpha one", "beta two"]
             await p.send({"t": "in", "d": "echo combo\r"})
             await wait_until(lambda: len(h.sub().state.runs) == 1, what="combo run")
-            code, r6 = await h.act(6, "submit", "explain combo")
-            assert r6["state"]["phase"] == "combo_explain" and r6["state"]["seq"] == 7
+            code, r6 = await h.act(8, "submit", "explain combo")
+            assert r6["state"]["phase"] == "combo_explain" and r6["state"]["seq"] == 9
 
-            code, r7 = await h.act(7, "next")
+            code, r7 = await h.act(9, "next")
             assert r7["state"]["phase"] == "why_answer"
             assert r7["state"]["challenge"]["text"] == "why did that work"
-            code, r8 = await h.act(8, "submit", "because of both")
-            assert r8["state"]["last_verdict"]["verdict"] == "correct" and r8["state"]["seq"] == 9
+            code, r8 = await h.act(10, "submit", "because of both")
+            assert r8["state"]["last_verdict"]["verdict"] == "correct" and r8["state"]["seq"] == 12
 
             # 조합이 하나 검증되어 영역이 끝났으므로 다음 영역의 단위로 간다
-            code, r9 = await h.act(9, "next")
+            code, r9 = await h.act(12, "next")
             s9 = r9["state"]
-            assert s9["phase"] == "unit_run" and s9["area_current"] == "a2" and s9["seq"] == 10
+            assert s9["phase"] == "unit_run" and s9["area_current"] == "a2" and s9["seq"] == 13
             assert s9["challenge"]["text"] == "gamma three"
             assert [a["done"] for a in s9["areas"]] == [True, False]
 
             # 턴 로그
             turns = _turns(folder)
-            assert [t["seq"] for t in turns] == list(range(1, 11))
+            assert [t["seq"] for t in turns] == list(range(1, 14))
             assert [t["action"] for t in turns] == [
-                "system", "submit", "submit", "next", "submit", "next", "submit", "next", "submit", "next",
+                "system", "submit", "submit", "arrive", "next", "submit", "arrive", "next", "submit", "next",
+                "submit", "arrive", "next",
             ]
             assert turns[1]["runs"][0]["cmd"] == "echo hi"
             assert turns[1]["learner_text"] == "my first explanation"
@@ -83,7 +85,7 @@ def test_full_scripted_cycle(tmp_path: Path) -> None:
 
             # cycle.json은 마지막 턴과 같다
             cyc = json.loads((folder / "_state" / "cycle.json").read_text(encoding="utf-8"))
-            assert cyc["seq"] == 10 and cyc["phase"] == "unit_run" and "busy" not in cyc
+            assert cyc["seq"] == 13 and cyc["phase"] == "unit_run" and "busy" not in cyc
 
             # 카드 머리 필드는 턴마다 바로 맞춰진다
             await h.drain_jobs()
@@ -104,7 +106,7 @@ def test_full_scripted_cycle(tmp_path: Path) -> None:
             mlines = (folder / "_state" / "log" / "metrics.jsonl").read_text(encoding="utf-8").splitlines()
             mrecs = [json.loads(m) for m in mlines]
             turn_recs = [m for m in mrecs if "role" in m]
-            assert len(turn_recs) == 10
+            assert len(turn_recs) == 13
             assert {"ts", "subject", "seq", "role", "attempts", "ms", "fallback", "reject_reasons",
                     "cache_read", "cache_write"} <= set(turn_recs[0])
             assert "my first explanation" not in "\n".join(mlines)

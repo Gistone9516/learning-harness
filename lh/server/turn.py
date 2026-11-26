@@ -13,11 +13,14 @@ from datetime import datetime
 from typing import Any, Callable, Optional, Sequence
 
 from lh.core import select as sel
-from lh.core.machine import step
+from lh.core.machine import arrive_due, step
 from lh.core.prompt import GLOSSARY_RECENT_N, PromptCtx, build
 from lh.core.types import (
     EVENT_AI,
+    EVENT_ARRIVE,
+    EVENT_HINT_NOTICE,
     EVENT_SYSTEM,
+    HINT_LAST_HINT,
     RUN_PHASES,
     Action,
     AiRole,
@@ -30,6 +33,7 @@ from lh.core.types import (
     CycleState,
     Event,
     Phase,
+    RunRecord,
     StepCtx,
     StepResult,
     SubjectConfig,
@@ -61,6 +65,13 @@ SEARCH_K = 8
 TERM_CONTEXT_MAX = 200
 # 본문 글이 꼭 있어야 하는 행동 (IF-8)
 _TEXT_ACTIONS = (Action.SUBMIT.value, Action.DISPUTE.value)
+# SV-9d 받아들여진 뒤 도착지 설명을 이어 붙일 수 있는 행동
+_ARRIVE_AFTER = (
+    Action.SUBMIT.value,
+    Action.DISPUTE.value,
+    Action.REVEAL_CONFIRM.value,
+    Action.GIVEUP.value,
+)
 
 
 def now_iso() -> str:
@@ -110,6 +121,35 @@ def last_learner_text(records: Sequence[TurnRecord], ch: Optional[Challenge]) ->
         if rec.action in (Action.NEXT.value, EVENT_SYSTEM):
             break
     return None
+
+
+def challenge_learner_texts(records: Sequence[TurnRecord], ch: Optional[Challenge]) -> tuple[str, ...]:
+    """arrive 입력. 이번 과제에서 학습자가 설명으로 낸 글들, 오래된 순. 힌트나 포기 요청 글은 뺀다."""
+    if ch is None:
+        return ()
+    out = []
+    for rec in reversed(records):
+        if rec.challenge != ch:
+            break
+        if rec.action == Action.SUBMIT.value and rec.learner_text:
+            out.append(rec.learner_text)
+        if rec.action in (Action.NEXT.value, EVENT_SYSTEM):
+            break
+    return tuple(reversed(out))
+
+
+def challenge_runs(records: Sequence[TurnRecord], ch: Optional[Challenge]) -> tuple[RunRecord, ...]:
+    """arrive 입력. 이번 과제의 마지막 실행 기록. why 과제는 직전 조합 과제의 실행 기록을 쓴다."""
+    if ch is None:
+        return ()
+    for rec in reversed(records):
+        rc = rec.challenge
+        if rc is None:
+            continue
+        same = rc == ch or (ch.kind == "why" and rc.kind == "combo" and rc.card_key == ch.card_key)
+        if same and rec.runs:
+            return rec.runs
+    return ()
 
 
 @dataclass(frozen=True)
@@ -257,7 +297,23 @@ class Engine:
     async def _drive(
         self, sub: SubjectRuntime, action: str, text: Optional[str]
     ) -> tuple[bool, dict[str, Any]]:
-        """행동 하나를 끝까지 처리한다. 잠금은 호출한 쪽이 쥐고 있다. (받아들여졌는가, 응답 본문)을 돌려준다."""
+        """행동 하나를 끝까지 처리한다. 잠금은 호출한 쪽이 쥐고 있다. (받아들여졌는가, 응답 본문)을 돌려준다.
+
+        SV-9d 받아들여진 뒤 대상 과제가 맞음이거나 정답 공개 상태면 같은 잠금 안에서 arrive를 잇는다.
+        """
+        accepted, snap = await self._drive_once(sub, action, text)
+        if accepted and action in _ARRIVE_AFTER and arrive_due(sub.state):
+            try:
+                _, snap = await self._drive_once(sub, EVENT_ARRIVE, None, chained=True)
+            except Exception:
+                # 도착지 설명은 덤이다. 실패해도 이미 받아들여진 턴은 그대로 두고 arrival은 비운다.
+                log.warning("과목 %s 도착지 설명 잇기가 실패함", sub.id, exc_info=True)
+                snap = sub.push_state()
+        return accepted, snap
+
+    async def _drive_once(
+        self, sub: SubjectRuntime, action: str, text: Optional[str], chained: bool = False
+    ) -> tuple[bool, dict[str, Any]]:
         state = sub.state
         cards = await asyncio.to_thread(sub.store.load_all)
         ctx = self._step_ctx(sub, cards, self.clock())
@@ -271,7 +327,12 @@ class Engine:
                 if first.need_ai is not None:
                     outcome = await self._ai_loop(sub, first.need_ai, first.state, cards, ctx.now, action, text)
                     if outcome.result is None:
-                        return False, self._fallback(sub, state, outcome)
+                        return False, self._fallback(sub, state, outcome, mark=not chained)
+                    redirect = self._intent_redirect(state, first.need_ai, outcome.result)
+                    if redirect is not None:
+                        # SV-9e 판정을 버리고 같은 글로 힌트나 포기를 처리한다. 판정 호출은 기록에 남기지 않는다.
+                        sub.busy = False
+                        return await self._drive_once(sub, redirect, text)
                     event = Event(
                         action=EVENT_AI,
                         text=text,
@@ -298,11 +359,30 @@ class Engine:
         assert result.record is not None
         return True, await self._accept(sub, state, result, ctx, outcome)
 
-    def _fallback(self, sub: SubjectRuntime, state: CycleState, outcome: AiOutcome) -> dict[str, Any]:
-        """SV-9a 새 상태를 버리고 행동 전 상태에 fallback만 채운다. seq, phase, hint_rung은 그대로이고 기록은 없다."""
+    @staticmethod
+    def _intent_redirect(state: CycleState, role: AiRole, result: dict[str, Any]) -> Optional[str]:
+        """SV-9e verdict 결과의 intent가 hint나 giveup이면 대신 처리할 행동. 아니면 None이다."""
+        if role is not AiRole.VERDICT:
+            return None
+        intent = result.get("intent")
+        if intent == "giveup":
+            return Action.GIVEUP.value
+        if intent == "hint":
+            # CO-4c 힌트 사다리가 끝났으면 공개하지 않고 안내만 붙인다.
+            return EVENT_HINT_NOTICE if state.hint_rung >= HINT_LAST_HINT else Action.HINT.value
+        return None
+
+    def _fallback(
+        self, sub: SubjectRuntime, state: CycleState, outcome: AiOutcome, mark: bool = True
+    ) -> dict[str, Any]:
+        """SV-9a 새 상태를 버리고 행동 전 상태에 fallback만 채운다. seq, phase, hint_rung은 그대로이고 기록은 없다.
+
+        mark가 거짓이면 기본 문구를 붙이지 않는다. 이어 붙이는 arrive가 실패한 경우(SV-9d)다.
+        """
         text = sub.cfg.prompts.get("fallback") or DEFAULT_FALLBACK
         sub.busy = False
-        sub.state = sub.settle_runs(state, replace(state, fallback=text), self.clock())
+        if mark:
+            sub.state = sub.settle_runs(state, replace(state, fallback=text), self.clock())
         self._write_metrics(sub, state.seq, outcome, fallback=True, verdict=None)
         return sub.push_state()
 
@@ -321,7 +401,8 @@ class Engine:
         sub.state = new
         sub.busy = False
         snap = sub.push_state()
-        for key in affected_keys(rec):
+        # 도착지 설명 턴은 카드 상태를 바꾸지 않으니 카드 요약 작업을 넣지 않는다 (CO-4b).
+        for key in () if rec.action == EVENT_ARRIVE else affected_keys(rec):
             self._enqueue(sub.id, key, rec.seq)
         self._write_metrics(sub, rec.seq, outcome, fallback=False, verdict=rec.verdict.verdict.value if rec.verdict else None)
         if new.phase is Phase.FINAL_RUN and old.phase is not Phase.FINAL_RUN:
@@ -479,6 +560,11 @@ class Engine:
         if dispute is not None:
             learner = last_learner_text(records, ch)
         reference = await self._reference(sub, role, ch)
+        arrive_runs: tuple[RunRecord, ...] = ()
+        learner_texts: tuple[str, ...] = ()
+        if role is AiRole.ARRIVE:
+            arrive_runs = challenge_runs(records, ch)
+            learner_texts = challenge_learner_texts(records, ch)
         return PromptCtx(
             cfg=cfg,
             allowed_keys=allowed,
@@ -489,6 +575,8 @@ class Engine:
             reference=reference,
             dispute_text=dispute,
             glossary_recent=await self._glossary_recent(sub),
+            arrive_runs=arrive_runs,
+            learner_texts=learner_texts,
         )
 
     @staticmethod
@@ -566,7 +654,7 @@ class Engine:
     @staticmethod
     async def _reference(sub: SubjectRuntime, role: AiRole, ch: Optional[Challenge]) -> Optional[str]:
         """SV-10 verdict 역할 전에 기준 자료를 얻는다. 3초 제한과 캐시는 Prober가 맡고, 못 얻으면 None이다."""
-        if role is not AiRole.VERDICT or sub.vm is None or ch is None:
+        if role not in (AiRole.VERDICT, AiRole.ARRIVE) or sub.vm is None or ch is None:
             return None
         try:
             if ch.kind in ("combo", "why") and ch.uses:

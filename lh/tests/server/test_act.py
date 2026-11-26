@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from lh.core.types import Phase, VmState
+from lh.core.types import Arrival, Phase, VmState
 
 from .harness import SCRIPTS, Harness, make_subject, run, wait_until
 
@@ -71,7 +71,7 @@ def test_sv4_errors_are_not_remembered(tmp_path: Path) -> None:
 
 
 def test_sv4_fallback_is_not_remembered(tmp_path: Path) -> None:
-    scripts = {**SCRIPTS, "verdict": ["garbage", "garbage", "garbage", '{"verdict": "correct", "good": "well seen", "look": null, "terms": []}']}
+    scripts = {**SCRIPTS, "verdict": ["garbage", "garbage", "garbage", '{"intent": "explain", "verdict": "correct", "good": "well seen", "look": null, "terms": []}']}
 
     async def body() -> None:
         async with Harness(tmp_path, scripts=scripts) as h:
@@ -79,7 +79,8 @@ def test_sv4_fallback_is_not_remembered(tmp_path: Path) -> None:
             code, r1 = await h.act(1, "submit", "again")
             assert code == 200 and r1["state"]["fallback"] == "fallback text" and r1["state"]["seq"] == 1
             code, r2 = await h.act(1, "submit", "again")
-            assert code == 200 and r2["state"]["seq"] == 2 and r2["state"]["fallback"] is None
+            assert code == 200 and r2["state"]["seq"] == 3 and r2["state"]["fallback"] is None
+            assert r2["state"]["arrival"]["summary"] == "it lists things"  # SV-9d 맞음 뒤에 도착지 설명이 이어진다
             assert h.ai.count("verdict") == 4
 
     run(body())
@@ -239,9 +240,10 @@ def test_hint_ladder_and_reveal_then_next(tmp_path: Path) -> None:
             assert r["state"]["hint_rung"] == 2
             code, r = await h.act(3, "reveal_confirm")
             assert r["state"]["hint_rung"] == 3 and r["state"]["hint_text"] == "the answer"
-            code, r = await h.act(4, "submit", "copying the answer")
+            assert r["state"]["seq"] == 5 and r["state"]["arrival"] is not None  # SV-9d 정답 공개 뒤 도착지 설명
+            code, r = await h.act(5, "submit", "copying the answer")
             assert code == 409 and r["error"] == "E_PHASE"
-            code, r = await h.act(4, "next")
+            code, r = await h.act(5, "next")
             assert code == 200 and r["state"]["phase"] == "unit_run"
             assert r["state"]["challenge"]["text"] == "beta two" and r["state"]["hint_rung"] == 0
 
@@ -259,10 +261,11 @@ def test_dispute_uses_verdict_role_once(tmp_path: Path) -> None:
             last_verdict = [c for c in h.ai.calls if c.role == "verdict"][-1]
             assert "<dispute>I disagree</dispute>" in last_verdict.prompt
             assert "<learner>explain</learner>" in last_verdict.prompt
-            code, r = await h.act(3, "dispute", "again")
+            code, r = await h.act(r["state"]["seq"], "dispute", "again")
             assert code == 409 and r["error"] == "E_PHASE"
             lines = [json.loads(x) for x in h.sub().paths.turns.read_text(encoding="utf-8").splitlines()]
-            assert lines[-1]["verdict_before"]["verdict"] == "partial" and lines[-1]["learner_text"] == "I disagree"
+            dispute_line = [x for x in lines if x["action"] == "dispute"][-1]  # 뒤에 arrive 턴이 이어진다
+            assert dispute_line["verdict_before"]["verdict"] == "partial" and dispute_line["learner_text"] == "I disagree"
 
     run(body())
 
@@ -366,6 +369,7 @@ def test_entering_final_run_resets_vm_with_final_setup(tmp_path: Path) -> None:
         area_current="a2",
         challenge=Challenge("why", "why?", "combo:u3+u4", "a2", ("u3", "u4")),
         last_verdict=VerdictReply(Verdict.CORRECT, ""),
+        arrival=Arrival("s"),
     )
     write_cycle(paths, st)
 

@@ -14,6 +14,8 @@ from typing import Any, Callable, Mapping, Optional
 from . import select as sel
 from .types import (
     EVENT_AI,
+    EVENT_ARRIVE,
+    EVENT_HINT_NOTICE,
     EVENT_SYSTEM,
     HINT_LAST_HINT,
     HINT_NONE,
@@ -25,6 +27,8 @@ from .types import (
     AiMeta,
     AiRole,
     AreaStatus,
+    Arrival,
+    ArrivalSection,
     Card,
     Challenge,
     CheckResult,
@@ -56,6 +60,10 @@ _RUN_TO_JUDGED = {
 # 실행 단계에서 판정을 받으면 가는 판정 단계 (2.2 전환표)
 _SUBMIT_TO_JUDGED = _RUN_TO_JUDGED
 _EXPLAIN_PHASES = (Phase.UNIT_EXPLAIN, Phase.COMBO_EXPLAIN, Phase.WHY_ANSWER)
+# CO-4b 도착지 설명을 붙이는 과제 종류. 워밍업, 조합 자체, 최종 과제는 대상이 아니다.
+_ARRIVAL_KINDS = ("unit", "why")
+# CO-4c 힌트 단계가 끝난 학습자가 힌트를 또 청했을 때의 안내
+NOTICE_GIVEUP = "다음은 정답 공개예요. 정답이 보고 싶으면 '포기'라고 써 주세요."
 
 
 # ---------------------------------------------------------------- 시작 상태, 영역
@@ -107,7 +115,49 @@ def _present(
         last_verdict=None,
         notice=None,
         prediction=None,
+        arrival=None,
     )
+
+
+# ---------------------------------------------------------------- 도착지 설명 (CO-4b)
+
+
+def arrival_eligible(state: CycleState) -> bool:
+    """도착지 설명을 붙일 수 있는 과제인가. unit(과 그 실행 단계)과 why만 해당한다."""
+    ch = state.challenge
+    return ch is not None and ch.kind in _ARRIVAL_KINDS and state.phase not in (
+        Phase.IDLE,
+        Phase.TRACK_DONE,
+    )
+
+
+def arrive_due(state: CycleState) -> bool:
+    """CO-4b 내부 이벤트 arrive의 허용 조건. 설명이 아직 없고 맞았거나 정답이 공개된 대상 과제."""
+    if not arrival_eligible(state) or state.arrival is not None:
+        return False
+    v = state.last_verdict
+    return state.hint_rung == HINT_REVEALED or (v is not None and v.verdict is Verdict.CORRECT)
+
+
+def _arrival_of(result: Mapping[str, Any]) -> Arrival:
+    return Arrival(
+        summary=result["summary"],
+        sections=tuple(ArrivalSection(x["title"], x["body"]) for x in result["sections"]),
+        terms=tuple(result.get("terms", ())),
+    )
+
+
+def _plan_arrive_now(state: CycleState) -> _Plan:
+    """arrive 역할을 부르고 결과를 arrival에 채운다. 단계와 카드 상태는 그대로다."""
+
+    def apply(result, _c):
+        return _Outcome(replace(state, arrival=_arrival_of(result)), action=EVENT_ARRIVE)
+
+    return _Plan(role=AiRole.ARRIVE, apply=apply)
+
+
+def _plan_arrive(state: CycleState) -> _Plan:
+    return _plan_arrive_now(state) if arrive_due(state) else _err(E_PHASE)
 
 
 # ---------------------------------------------------------------- 계획
@@ -133,6 +183,8 @@ class _Outcome:
     verdict: Optional[VerdictReply] = None
     verdict_before: Optional[VerdictReply] = None
     check: Optional[CheckResult] = None
+    # 턴 기록에 남길 행동. 없으면 받은 행동 그대로다. next가 도착지 설명을 만들었을 때 등에 쓴다.
+    action: Optional[str] = None
 
 
 def _err(code: str) -> _Plan:
@@ -210,6 +262,9 @@ def _plan_next(state: CycleState, ctx: StepCtx) -> _Plan:
     """next 행동의 허용 여부와 다음 과제 (CO-4, CO-5)."""
     if not _next_allowed(state):
         return _err(E_PHASE)
+    # CO-4b 도착지 설명이 없는 대상 과제는 넘어가지 않고 먼저 설명을 만든다.
+    if arrival_eligible(state) and state.arrival is None:
+        return _plan_arrive_now(state)
     p, cfg, cards = state.phase, ctx.cfg, ctx.cards.cards
     area = state.area_current
 
@@ -354,6 +409,32 @@ def _plan_hint(state: CycleState) -> _Plan:
     return _Plan(role=AiRole.HINT, apply=apply)
 
 
+def _plan_giveup(state: CycleState) -> _Plan:
+    """CO-4d 힌트 단계와 상관없이 확인 없이 바로 정답을 공개한다."""
+    if (state.phase not in RUN_PHASES and state.phase not in JUDGED_PHASES) or (
+        state.hint_rung >= HINT_REVEALED
+    ):
+        return _err(E_PHASE)
+
+    def apply(result, _c):
+        return _Outcome(replace(state, hint_rung=HINT_REVEALED, hint_text=result["answer"], hint_terms=()))
+
+    return _Plan(role=AiRole.REVEAL, apply=apply)
+
+
+def _plan_hint_notice(state: CycleState) -> _Plan:
+    """CO-4c 힌트 사다리가 끝났는데 설명 칸에 힌트를 청하면 공개하지 않고 안내만 붙인다."""
+    if (state.phase not in RUN_PHASES and state.phase not in JUDGED_PHASES) or (
+        state.hint_rung != HINT_LAST_HINT
+    ):
+        return _err(E_PHASE)
+
+    def apply(_r, _c):
+        return _Outcome(replace(state, notice=NOTICE_GIVEUP), action=Action.HINT.value)
+
+    return _Plan(apply=apply)
+
+
 def _plan_reveal(state: CycleState) -> _Plan:
     if (state.phase not in RUN_PHASES and state.phase not in JUDGED_PHASES) or (
         state.hint_rung != HINT_LAST_HINT
@@ -382,6 +463,12 @@ def _decide(state: CycleState, action: str, text: Optional[str], ctx: StepCtx) -
         return _plan_hint(state)
     if action == Action.REVEAL_CONFIRM.value:
         return _plan_reveal(state)
+    if action == Action.GIVEUP.value:
+        return _plan_giveup(state)
+    if action == EVENT_ARRIVE:
+        return _plan_arrive(state)
+    if action == EVENT_HINT_NOTICE:
+        return _plan_hint_notice(state)
     # reset_vm은 server가 step 전에 처리한다. 그 밖의 값도 허용하지 않는다.
     return _err(E_PHASE)
 
@@ -466,7 +553,7 @@ def _accept(
         subject=state.subject,
         phase_before=state.phase,
         phase_after=new.phase,
-        action=origin,
+        action=out.action or origin,
         challenge=out.challenge if out.challenge is not None else state.challenge,
         learner_text=text,
         runs=state.runs,
@@ -477,6 +564,7 @@ def _accept(
         hint_terms=new.hint_terms,
         disputed=new.disputed,
         prediction=new.prediction,
+        arrival=new.arrival,
         check=out.check,
         ai=ai_meta,
     )

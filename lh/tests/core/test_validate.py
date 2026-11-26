@@ -34,7 +34,7 @@ def reject(role, raw, c=None):
 
 def test_ok_for_every_role():
     assert isinstance(parse(AiRole.UNIT, j(unit="new1 a", area="a1"), ctx()), Ok)
-    assert isinstance(parse(AiRole.VERDICT, j(verdict="hold", good="g", look="l", terms=[]), ctx()), Ok)
+    assert isinstance(parse(AiRole.VERDICT, j(intent="explain", verdict="hold", good="g", look="l", terms=[]), ctx()), Ok)
     assert isinstance(parse(AiRole.GOAL, j(goal="make it work", uses=["u1", "u2 -x"]), ctx()), Ok)
     assert isinstance(parse(AiRole.WHY, j(question="why?"), ctx()), Ok)
     assert isinstance(parse(AiRole.HINT, j(hint="think", terms=[]), ctx()), Ok)
@@ -81,7 +81,7 @@ def test_CO_10_rejects_newline_and_over_limit():
     assert reject(AiRole.HINT, '{"hint": "a\\nb", "terms": []}') == "newline_in:hint"
     assert reject(AiRole.HINT, j(hint="a" * 121, terms=[])).startswith("too_long:hint")
     assert isinstance(parse(AiRole.HINT, j(hint="a" * 120, terms=[]), ctx()), Ok)
-    assert reject(AiRole.VERDICT, j(verdict="wrong", good="n" * 61, look="l", terms=[])).startswith("too_long:good")
+    assert reject(AiRole.VERDICT, j(intent="explain", verdict="wrong", good="n" * 61, look="l", terms=[])).startswith("too_long:good")
     assert reject(AiRole.GOAL, j(goal="g", uses=["u1", "u2\n"])) == "newline_in:uses"
     assert reject(AiRole.GOAL, j(goal="g", uses=["u1", "q" * 121])).startswith("too_long:uses")
     assert reject(AiRole.CARD, j(gist="g" * 301, missing=None)).startswith("too_long:gist")
@@ -140,7 +140,7 @@ def test_CO_13_uses_must_be_allowed_and_two_or_more():
 
 # CO-14
 def v(**kw):
-    base = dict(verdict="wrong", good="g", look="l", terms=[])
+    base = dict(intent="explain", verdict="wrong", good="g", look="l", terms=[])
     base.update(kw)
     return j(**base)
 
