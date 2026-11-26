@@ -104,6 +104,7 @@ parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Ok(dict) | Reject(reason: str
 - **CO-12 goal, why, hint**: 백틱, `$ `로 시작하는 부분, 줄 맨 앞 `#`를 담으면 거부한다. 문장 안에 `ctx.allowed_keys`(CO-21) 밖 단위의 첫 토큰이 나오면 거부한다. 단위 첫 토큰 둘 이상이 `|`, `&&`, `;`로 이어져 있으면 조합 방법을 알려준 것으로 보고 거부한다.
 - **CO-13 goal.uses**: 모든 항목이 `ctx.allowed_keys` 안에 있어야 하고, 2개 이상이어야 한다.
 - **CO-14 verdict**: `verdict`는 IF-5 값 중 하나. `good`은 비어 있지 않아야 한다. `look`은 `verdict == correct`일 때만 null을 허용한다. `good`과 `look`에는 CO-12의 백틱, `$ `, 줄 맨 앞 `#` 검사를 똑같이 한다.
+- **CO-14c 되풀이 금지** (2026-11-26): `look`은 `good`에서 이어지는 다음 걸음이다. 두 문장의 핵심 낱말(조사를 뗀 두 글자 이상 낱말)이 짧은 쪽 기준 절반 이상 겹치면 거부한다. 고정 규칙 16번. 두 칸이 따로 놀며 비슷한 말을 되풀이한다는 사용자 피드백에서 나왔다.
 - **CO-14a terms**: `verdict.terms`와 `hint.terms`는 0~`terms_max`개, 항목마다 `term_chars` 이하이고 줄바꿈이 없다. 각 용어는 같은 응답의 `good`, `look`(또는 `hint`) 안에 글자 그대로 나와야 한다. 화면이 그 낱말에 누를 표시를 붙이기 때문이다.
 - **CO-14b term**: `meaning`은 비어 있지 않고 `meaning_chars` 이하. 현재 과제의 단위 문자열을 글자 그대로 담으면 거부한다(용어 뜻이 지금 단위의 답이 되지 않게).
 - 거부되면 server가 `ai.max_attempts`까지 재시도하고, 거부 이유를 다음 시도 프롬프트 끝에 한 줄로 붙인다(CO-17 9번).

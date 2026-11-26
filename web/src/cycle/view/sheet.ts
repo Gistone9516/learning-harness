@@ -101,11 +101,15 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
     void ctrl.pickMenu(id);
   }
 
-  /** 이름표와 문장 한 줄. 문장 안의 용어는 누를 수 있다(WB-9, WB-23) */
-  function labelRow(name: string, text: string, terms: string[], slotName: string): HTMLElement {
-    const body = el("span", { class: "cy-vtext" });
-    appendTermText(body, text, splitTerms(text, terms), slotName, bubble);
-    return el("div", { class: "cy-vrow" }, el("span", { class: "cy-vlabel" }, name), body);
+  /** 좋았던 점과 더 볼 곳을 이어진 한 문단으로. 문장 안의 용어는 누를 수 있다(WB-9, WB-23) */
+  function verdictParagraph(good: string, look: string | null, terms: string[]): HTMLElement {
+    const para = el("p", { class: "cy-vrow cy-vtext" });
+    appendTermText(para, good, splitTerms(good, terms), "good", bubble);
+    if (look !== null) {
+      para.append(" ");
+      appendTermText(para, look, splitTerms(look, terms), "look", bubble);
+    }
+    return para;
   }
 
   function renderTop(m: SheetModel): void {
@@ -119,12 +123,11 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
     topLine.classList.toggle("cy-verdict", t.kind === "verdict");
     if (t.kind === "text") topLine.append(el("span", { class: "cy-top-text" }, t.text));
     if (t.kind === "verdict") {
-      // WB-9 세 줄: 판정 값, 좋았던 점, 더 볼 곳(없으면 줄을 두지 않음), 보류 안내
+      // WB-9 판정 값 한 줄, 그 아래 좋았던 점에서 더 볼 곳으로 이어지는 한 문단, 보류 안내
       topLine.append(
         el("div", { class: "cy-vrow cy-vhead" }, el("span", { class: `cy-vdot is-${t.verdict}` }), el("span", { class: "cy-vword" }, t.label)),
-        labelRow(S.labelGood, t.good, t.terms, "good"),
+        verdictParagraph(t.good, t.look, t.terms),
       );
-      if (t.look !== null) topLine.append(labelRow(S.labelLook, t.look, t.terms, "look"));
       if (t.holdNote) topLine.append(el("div", { class: "cy-faint cy-vrow" }, t.holdNote));
     }
   }

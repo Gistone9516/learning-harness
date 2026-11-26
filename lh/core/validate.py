@@ -12,6 +12,31 @@ from typing import Any, Optional, Union
 from .types import AiRole, SubjectConfig, Verdict, normalize_unit, unit_key
 
 OUTSIDE_TEXT_MAX = 40  # CO-8 JSON 바깥에 허용하는 공백 아닌 글자 수
+REPEAT_RATIO = 0.5  # CO-14c 두 문장의 핵심 낱말이 이 비율 이상 겹치면 되풀이로 본다
+
+_WORD = re.compile(r"[0-9A-Za-z가-힣]+")
+# 낱말 끝에 붙는 흔한 조사. 떼어야 "이름을"과 "이름"을 같은 낱말로 센다.
+_PARTICLES = ("에서", "으로", "까지", "부터", "을", "를", "이", "가", "은", "는", "에", "의", "도", "로", "와", "과")
+
+
+def _content_words(text: str) -> set[str]:
+    out = set()
+    for w in _WORD.findall(text.lower()):
+        for p in _PARTICLES:
+            if len(w) > len(p) + 1 and w.endswith(p):
+                w = w[: -len(p)]
+                break
+        if len(w) >= 2:
+            out.add(w)
+    return out
+
+
+def _repeats(good: str, look: str) -> bool:
+    """CO-14c 짧은 쪽 문장의 핵심 낱말이 REPEAT_RATIO 이상 다른 쪽에도 있으면 되풀이다."""
+    a, b = _content_words(good), _content_words(look)
+    if not a or not b:
+        return False
+    return len(a & b) / min(len(a), len(b)) >= REPEAT_RATIO
 
 # 역할별 필수 키와 타입 (IF-14). "str", "list", "str_or_null" 세 가지만 쓴다.
 SCHEMAS: dict[AiRole, dict[str, str]] = {
@@ -287,6 +312,9 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
             bad = _check_marks(text)
             if bad:
                 return Reject(bad)
+        # CO-14c look은 good을 되풀이하지 않고 이어지는 다음 걸음이어야 한다.
+        if data["look"] and _repeats(data["good"], data["look"]):
+            return Reject("look_repeats_good (continue from good with a new place to look, do not restate it)")
         # CO-14a
         joined = data["good"] + " " + (data["look"] or "")
         bad = _check_terms(data["terms"], joined, cfg)

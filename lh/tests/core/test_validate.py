@@ -202,3 +202,22 @@ def test_CO_16_exists_check(exists, check, ok):
 def test_reject_reasons_are_single_line():
     for raw in ['{"hint": "a\\nb", "terms": []}', "nothing", j(hint="`x`", terms=[])]:
         assert "\n" not in reject(AiRole.HINT, raw)
+
+
+def test_CO_14c_look_must_not_restate_good():
+    # 같은 말을 되풀이하면 거부한다
+    assert reject(
+        AiRole.VERDICT, v(good="연결 목록을 잘 봤어요.", look="연결 목록을 다시 살펴볼까요?")
+    ).startswith("look_repeats_good")
+    # 조사가 달라도 같은 낱말로 센다
+    assert reject(
+        AiRole.VERDICT, v(good="인터페이스 이름을 찾았어요.", look="인터페이스 이름이 맞는지 볼까요?")
+    ).startswith("look_repeats_good")
+    # 이어지는 다음 걸음은 통과한다
+    ok = parse(
+        AiRole.VERDICT,
+        v(good="인터페이스 이름 세 개를 잘 찾았어요.", look="그중에서 옆에 붙은 UP이 셋 다 같은지 볼까요?"),
+        ctx(),
+    )
+    assert isinstance(ok, Ok)
+
