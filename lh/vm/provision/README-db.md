@@ -40,6 +40,8 @@ printf '[client]\nuser=learner\npassword=<비밀번호>\n' > ~/.lh-sql.cnf
 chmod 600 ~/.lh-sql.cnf
 ```
 
+키트는 기준 자료(MySQL `HELP`)를 `probe` 계정으로 묻는다. `probe` 계정의 홈에도 같은 파일을 만든다. 없으면 sql 단위의 기준 자료가 조용히 빠진다.
+
 이 폴더의 `sql`을 VM에 설치한다.
 
 ```
