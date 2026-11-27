@@ -136,3 +136,9 @@ handle(subject, seq, action, text) -> CycleState
 - 같은 `vmx`를 가리키는 두 번째 과목, 영역이 빈 과목의 등록 거부.
 - WebSocket 인증 시간 초과, 연결 직후 메시지 순서(SV-7).
 - `LH_BIND=0.0.0.0` 거부.
+
+## 11. 사용한 명령 기록
+
+- **SV-24** 실행 기록(RunRecord)이 잡힐 때마다(SoT 4절 `run` 프레임을 보내는 곳) `exit == 0`이고 `cmd`가 비어 있지 않으면 ME-29에 한 줄을 넣는다. form이 sql이면 `sql` 감싸개를 벗겨 SQL 문장만 남긴다. 감싸개 모양은 과목 config가 아니라 키트의 sql 감싸개 규칙 한 곳에서 정한다.
+- `GET /api/s/{id}/history?mode=practice|sandbox` 는 IF-38 HistoryReply를 돌려준다. 토큰이 필요하고(SV-1) 과목 잠금은 쥐지 않는다. mode를 빼면 둘 다 합친다.
+- 기록 추가는 사이클 상태와 `seq`, `rev`를 바꾸지 않는다. 화면은 새 `run` 프레임을 받으면 기록을 다시 불러온다.
