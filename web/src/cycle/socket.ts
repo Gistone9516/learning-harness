@@ -1,7 +1,7 @@
 // WebSocket 연결(server.md 4절). 연결이 붙으면 첫 메시지로 auth를 보낸다(SV-1, 토큰은 URL에 넣지 않는다).
 // 끊기면 간격을 늘려 가며 다시 붙는다. 연결이 붙을 때마다 onOpen을 불러 순서 기준(rev)을 비운다.
 
-import type { ClientMessage, ServerMessage } from "./types";
+import type { ClientMessage, Mode, ServerMessage } from "./types";
 import type { Timers } from "./timers";
 
 export const RECONNECT_BASE_MS = 1000;
@@ -33,6 +33,8 @@ export interface Socket {
 export interface SocketConfig {
   url: string;
   getToken: () => string | null;
+  /** IF-28 인증 메시지에 실어 보낸다. 없으면 싣지 않는다(서버는 practice로 봄) */
+  mode?: Mode;
   handlers: SocketHandlers;
   timers: Timers;
   /** 테스트에서 가짜를 넣는다 */
@@ -52,7 +54,8 @@ export function createSocket(cfg: SocketConfig): Socket {
     ws = sock;
     sock.onopen = () => {
       attempt = 0;
-      sock.send(JSON.stringify({ t: "auth", token: cfg.getToken() ?? "" } satisfies ClientMessage));
+      const auth: ClientMessage = { t: "auth", token: cfg.getToken() ?? "", ...(cfg.mode ? { mode: cfg.mode } : {}) };
+      sock.send(JSON.stringify(auth));
       cfg.handlers.onOpen();
     };
     sock.onmessage = (ev: MessageEvent) => {

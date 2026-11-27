@@ -12,6 +12,11 @@ export function hasSections(a: Arrival): boolean {
   return a.sections.length > 0;
 }
 
+/** WB-31 고정 칸(현업 쓰임, 관련 파일)이나 sections 중 하나라도 있으면 자세히를 보인다 */
+export function hasDetails(a: Arrival): boolean {
+  return hasSections(a) || (a.usage ?? "").length > 0 || (a.files ?? []).length > 0;
+}
+
 /** 열쇠가 바뀌면 접힘, 같으면 지금 상태를 지킨다 */
 export function keepExpanded(prevKey: string, nextKey: string, expanded: boolean): boolean {
   return prevKey === nextKey ? expanded : false;

@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 
-// Relative base so the build works under a local server, a file path, or a tunnel domain.
+// Absolute base "/" so the build works from nested routes such as /{path}/practice (WB-28); a relative
+// base would resolve assets against the route and 404. The server serves dist/ at the origin root.
 // Fixed (un-hashed) asset names so a consuming instance can reference dist/assets/index.{js,css}
 // stably and not rewrite its host page on every rebuild.
 //
@@ -10,7 +11,7 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => {
   const cycle = mode === "cycle";
   return {
-    base: "./",
+    base: "/",
     build: {
       outDir: "dist",
       target: "es2022",

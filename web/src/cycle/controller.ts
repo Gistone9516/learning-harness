@@ -5,9 +5,11 @@
 import type { Api, ApiFail } from "./api";
 import type { DraftSlot, DraftStore } from "./draft";
 import {
+  allowsTopic,
   blockedForNoRun,
   canDispute,
   hintStep,
+  TOPIC_MAX,
   type MenuItemId,
   type PrimaryKind,
   type SheetUi,
@@ -57,6 +59,7 @@ export function createController(deps: ControllerDeps): Controller {
   const input: Record<DraftSlot, string> = {
     main: drafts.load(subject, "main"),
     dispute: drafts.load(subject, "dispute"),
+    topic: drafts.load(subject, "topic"),
   };
   let ui: SheetUi = { disputing: false, confirmReveal: false };
   const subs = new Set<() => void>();
@@ -93,6 +96,14 @@ export function createController(deps: ControllerDeps): Controller {
       // 힌트와 정답 공개는 설명을 대신하지 않으므로 쓰던 설명을 남긴다(WB-15)
       const consumes = action === "submit" || action === "dispute" || action === "next";
       if (consumes && res.value.seq > st.seq && res.value.fallback === null) consumeInput();
+      // 샌드박스의 review는 단계가 그대로라 seq가 오르지 않을 수 있다. 받아들여졌으면 쓰던 설명을 비운다(WB-35)
+      else if (action === "review" && res.value.fallback === null) consumeInput();
+      // 오늘 수업(WB-34)은 설명 입력을 건드리지 않고 자기 칸만 닫는다
+      else if (action === "topic" && res.value.fallback === null) {
+        input.topic = "";
+        drafts.clear(subject, "topic");
+        ui = { ...ui, topic: false };
+      }
       emit();
       return;
     }
@@ -137,6 +148,7 @@ export function createController(deps: ControllerDeps): Controller {
       return;
     }
     if (st.phase === "idle") await send("next");
+    else if (st.phase === "sandbox") await send("review", input.main);
     else await send("submit", input.main);
   }
 
@@ -164,6 +176,10 @@ export function createController(deps: ControllerDeps): Controller {
           return send("next");
         case "dispute":
           return send("dispute", input.dispute);
+        case "review":
+          return send("review", input.main);
+        case "topic":
+          return send("topic", input.topic.trim().slice(0, TOPIC_MAX));
         case "retry":
           return resend(st);
       }
@@ -184,6 +200,13 @@ export function createController(deps: ControllerDeps): Controller {
           ui = { ...ui, disputing: true };
           emit();
         }
+      } else if (id === "topic") {
+        if (allowsTopic(st)) {
+          // 값이 있으면 고치기 쉽게 지금 값을 채워 연다
+          if (input.topic === "" && st.topic) input.topic = st.topic.text;
+          ui = { ...ui, topic: true };
+          emit();
+        }
       }
       // reset_vm은 확인을 받는 view가 resetVm()을 부른다
     },
@@ -193,7 +216,7 @@ export function createController(deps: ControllerDeps): Controller {
       await send("reveal_confirm");
     },
     cancel() {
-      ui = { disputing: false, confirmReveal: false };
+      ui = { disputing: false, confirmReveal: false, topic: false };
       emit();
     },
     resetVm: () => send("reset_vm"),
