@@ -11,9 +11,14 @@ import re
 from typing import Any, Mapping
 
 from .types import (
+    FORM_DEFAULT,
+    UNIT_FORMS,
     AiConfig,
     AiRole,
     AreaDef,
+    CatalogEntry,
+    DirNode,
+    FileNote,
     LimitsConfig,
     RunsConfig,
     SubjectConfig,
@@ -84,6 +89,21 @@ DEFAULTS: dict[str, Any] = {
     "memory": {"floor": 0.70, "band": 0.08},
 }
 
+# SoT 9절 확장 항목의 기본값. 해시가 바뀌지 않게 DEFAULTS 밖에 둔다. 그래서 확장 항목을 쓰지 않는
+# 과목(리눅스)은 config_hash가 그대로다. 과목이 직접 쓴 값은 병합 결과에 들어가 해시에도 든다.
+PATH_PATTERN = r"[a-z0-9-]{1,24}"  # IF-27
+EXTRA_LIMITS: dict[str, int] = {"usage_chars": 160, "about_chars": 80}  # IF-30 단위 정보 글자 상한
+TOPIC_MAX_CHARS = 60  # IF-35
+FILES_MAX = 3  # IF-30
+STARS = (1, 2, 3)  # IF-30
+
+# CO-24 형식별 단위 규칙의 기본값. cmd는 과목의 unit_rule을 기본으로 삼으므로 여기에 없다.
+FORM_RULE_DEFAULTS: dict[str, dict[str, Any]] = {
+    "sql": {"pattern": "^[ -~]+$", "deny_tokens": ["DROP", "TRUNCATE", "GRANT"], "exists_check": False},
+    "path": {"pattern": "^/[ -~]*$", "deny_tokens": [], "exists_check": True},
+    "script": {"pattern": "^[ -~]+$", "deny_tokens": [], "exists_check": True},
+}
+
 
 class ConfigError(ValueError):
     """과목 config가 쓸 수 없는 모양일 때 던진다 (CO-0)."""
@@ -138,6 +158,122 @@ def _areas(raw_areas: Any) -> tuple[AreaDef, ...]:
     return tuple(out)
 
 
+def _rule(m: Mapping[str, Any], where: str) -> UnitRule:
+    """단위 규칙 한 벌(pattern, deny_tokens, exists_check)을 검사해 만든다."""
+    pattern = _str(m, "pattern", where)
+    try:
+        re.compile(pattern)
+    except re.error as e:
+        raise ConfigError(f"{where}pattern is not a valid regex: {e}") from e
+    deny = m.get("deny_tokens")
+    if not isinstance(deny, list) or not all(isinstance(t, str) for t in deny):
+        raise ConfigError(f"{where}deny_tokens must be a string list")
+    exists_check = m.get("exists_check")
+    if not isinstance(exists_check, bool):
+        raise ConfigError(f"{where}exists_check must be a boolean")
+    return UnitRule(pattern=pattern, deny_tokens=tuple(deny), exists_check=exists_check)
+
+
+def _unit_rules(raw_rules: Any, base: UnitRule) -> dict[str, UnitRule]:
+    """CO-24 형식별 규칙. 적힌 필드만 기본값 위에 덮는다. cmd는 unit_rule이 기본이다."""
+    if not isinstance(raw_rules, Mapping):
+        raise ConfigError("unit_rules must be an object")
+    out: dict[str, UnitRule] = {}
+    for form, over in raw_rules.items():
+        if form not in UNIT_FORMS:
+            raise ConfigError(f"unit_rules: unknown form {form}")
+        if not isinstance(over, Mapping):
+            raise ConfigError(f"unit_rules.{form} must be an object")
+        if form == FORM_DEFAULT:
+            default = {"pattern": base.pattern, "deny_tokens": list(base.deny_tokens), "exists_check": base.exists_check}
+        else:
+            default = FORM_RULE_DEFAULTS[form]
+        out[form] = _rule(_merge(default, over), f"unit_rules.{form}.")
+    return out
+
+
+def _path(value: Any) -> str:
+    """IF-27 과목 경로. 비어 있으면 server가 폴더 이름으로 채운다."""
+    if not isinstance(value, str) or (value and not re.fullmatch(PATH_PATTERN, value)):
+        raise ConfigError(f"path must match {PATH_PATTERN} or be empty")
+    return value
+
+
+def _dir_map(raw_map: Any) -> tuple[DirNode, ...]:
+    if not isinstance(raw_map, list):
+        raise ConfigError("dir_map must be a list")
+    out: list[DirNode] = []
+    seen: set[str] = set()
+    for d in raw_map:
+        if not isinstance(d, Mapping) or not isinstance(d.get("path"), str) or not d["path"].strip():
+            raise ConfigError("dir_map items need a string path")
+        if not isinstance(d.get("label"), str):
+            raise ConfigError("dir_map items need a string label")
+        if d["path"] in seen:
+            raise ConfigError(f"duplicate dir_map path: {d['path']}")
+        seen.add(d["path"])
+        out.append(DirNode(path=d["path"], label=d["label"]))
+    return tuple(out)
+
+
+def meta_limit(cfg: SubjectConfig, key: str) -> int:
+    """IF-30 단위 정보 글자 상한(usage_chars, about_chars). LimitsConfig 밖에 있어 병합된 원본에서 읽는다."""
+    return int(cfg.raw.get("limits", {}).get(key, EXTRA_LIMITS[key]))
+
+
+def parse_catalog(raw_list: Any, cfg: SubjectConfig) -> tuple[CatalogEntry, ...]:
+    """IF-31 catalog.json의 목록을 검사해 CatalogEntry로 바꾼다. 잘못된 항목이 있으면 ValueError.
+
+    카탈로그는 config_hash에 들지 않으므로 cfg에는 dataclasses.replace(cfg, catalog=...)로 붙인다.
+    """
+    if not isinstance(raw_list, list):
+        raise ValueError("catalog must be a list")
+    out: list[CatalogEntry] = []
+    seen: set[str] = set()
+    for i, e in enumerate(raw_list):
+        where = f"catalog[{i}]"
+        if not isinstance(e, Mapping):
+            raise ValueError(f"{where} must be an object")
+        unit, form, area = e.get("unit"), e.get("form", FORM_DEFAULT), e.get("area")
+        if not isinstance(unit, str) or not unit.strip() or "\n" in unit:
+            raise ValueError(f"{where}.unit must be a one-line string")
+        if form not in UNIT_FORMS or cfg.rule_for(form) is None:
+            raise ValueError(f"{where}.form not allowed for this subject: {form}")
+        if area not in cfg.area_ids():
+            raise ValueError(f"{where}.area unknown: {area}")
+        stars = e.get("stars")
+        if isinstance(stars, bool) or stars not in STARS:
+            raise ValueError(f"{where}.stars must be 1, 2 or 3")
+        usage = e.get("usage")
+        if not isinstance(usage, str) or not usage.strip() or len(usage) > meta_limit(cfg, "usage_chars"):
+            raise ValueError(f"{where}.usage must be a non-empty string within the limit")
+        files = e.get("files", [])
+        if not isinstance(files, list) or len(files) > FILES_MAX:
+            raise ValueError(f"{where}.files must be a list of at most {FILES_MAX}")
+        notes: list[FileNote] = []
+        for f in files:
+            if (
+                not isinstance(f, Mapping)
+                or not isinstance(f.get("path"), str)
+                or not f["path"].strip()
+                or not isinstance(f.get("about"), str)
+                or len(f["about"]) > meta_limit(cfg, "about_chars")
+            ):
+                raise ValueError(f"{where}.files items need path and about within the limit")
+            notes.append(FileNote(path=f["path"], about=f["about"]))
+        predict = e.get("predict", False)
+        if not isinstance(predict, bool):
+            raise ValueError(f"{where}.predict must be a boolean")
+        entry = CatalogEntry(
+            unit=unit, form=form, area=area, stars=stars, usage=usage, files=tuple(notes), predict=predict
+        )
+        if entry.key() in seen:
+            raise ValueError(f"{where} duplicates {entry.key()}")
+        seen.add(entry.key())
+        out.append(entry)
+    return tuple(out)
+
+
 def load_config(raw: Mapping[str, Any]) -> SubjectConfig:
     """과목 config 원본을 기본값과 병합하고 검증한다. 잘못되면 ConfigError (CO-0)."""
     if not isinstance(raw, Mapping):
@@ -163,18 +299,13 @@ def load_config(raw: Mapping[str, Any]) -> SubjectConfig:
     limits = LimitsConfig(**{k: _pos_int(lim_m, k, "limits.") for k in DEFAULTS["limits"]})
     runs = RunsConfig(**{k: _pos_int(run_m, k, "runs.") for k in DEFAULTS["runs"]})
 
-    ur = merged["unit_rule"]
-    pattern = _str(ur, "pattern", "unit_rule.")
-    try:
-        re.compile(pattern)
-    except re.error as e:
-        raise ConfigError(f"unit_rule.pattern is not a valid regex: {e}") from e
-    deny = ur.get("deny_tokens")
-    if not isinstance(deny, list) or not all(isinstance(t, str) for t in deny):
-        raise ConfigError("unit_rule.deny_tokens must be a string list")
-    exists_check = ur.get("exists_check")
-    if not isinstance(exists_check, bool):
-        raise ConfigError("unit_rule.exists_check must be a boolean")
+    unit_rule = _rule(merged["unit_rule"], "unit_rule.")
+    unit_rules = _unit_rules(merged.get("unit_rules", {}), unit_rule)
+    path = _path(merged.get("path", ""))
+    dir_map = _dir_map(merged.get("dir_map", []))
+    for key in EXTRA_LIMITS:
+        if key in lim_m:
+            _pos_int(lim_m, key, "limits.")
 
     prompts = merged["prompts"]
     if not isinstance(prompts, Mapping) or not all(isinstance(v, str) for v in prompts.values()):
@@ -204,11 +335,14 @@ def load_config(raw: Mapping[str, Any]) -> SubjectConfig:
         timezone=merged["timezone"],
         areas=areas,
         final_task=merged["final_task"],
-        unit_rule=UnitRule(pattern=pattern, deny_tokens=tuple(deny), exists_check=exists_check),
+        unit_rule=unit_rule,
         prompts=dict(prompts),
         vm=merged["vm"],
         memory_floor=float(mem["floor"]),
         memory_band=float(mem["band"]),
         config_hash=compute_config_hash(merged),
         raw=merged,
+        path=path,
+        unit_rules=unit_rules,
+        dir_map=dir_map,
     )

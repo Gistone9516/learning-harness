@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Iterable, Optional
 
-from .types import Card, CardKind, CardStatus, SubjectConfig, parse_ts
+from .types import Card, CardKind, CardStatus, CatalogEntry, SubjectConfig, UnitMeta, parse_ts
 
 # CO-19 상태별 기본값
 _BASE: dict[CardStatus, float] = {
@@ -121,3 +121,30 @@ def last_turn_ts(cards: Iterable[Card]) -> Optional[str]:
         if best is None or parse_ts(c.last_seen) > parse_ts(best):
             best = c.last_seen
     return best
+
+
+# ---------------------------------------------------------------- 카탈로그 (IF-31, CO-26)
+
+CATALOG_HINT_MAX = 10  # CO-26 프롬프트에 싣는 카탈로그 단위 수
+
+
+def catalog_meta(cfg: SubjectConfig, key: str) -> Optional[UnitMeta]:
+    """카탈로그에 있는 단위의 meta (source는 catalog). 없으면 None."""
+    entry = cfg.catalog_entry(key)
+    return entry.meta() if entry is not None else None
+
+
+def meta_required(cfg: SubjectConfig, key: str) -> bool:
+    """CO-24 unit 응답이 meta를 내야 하는가. 단위 정보를 쓰는 과목(카탈로그나 형식별 규칙이 있는 과목)에서
+    카탈로그에 없는 단위일 때만 필요하다. 둘 다 없는 과목(리눅스)은 meta 없이 지금처럼 돈다."""
+    return bool(cfg.catalog or cfg.unit_rules) and cfg.catalog_entry(key) is None
+
+
+def catalog_picks(
+    cfg: SubjectConfig, area: str, verified_keys: Iterable[str], limit: int = CATALOG_HINT_MAX
+) -> tuple[CatalogEntry, ...]:
+    """CO-26 현재 영역의 카탈로그 단위 중 아직 verified가 아닌 것, 중요도 높은 순(같으면 카탈로그 순서)."""
+    done = set(verified_keys)
+    rest = [e for e in cfg.catalog if e.area == area and e.key() not in done]
+    rest.sort(key=lambda e: -e.stars)  # 안정 정렬이라 같은 별 수는 카탈로그 순서가 남는다
+    return tuple(rest[:limit])

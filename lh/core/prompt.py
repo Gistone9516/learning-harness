@@ -10,7 +10,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from .types import AiRole, CycleState, Phase, RunRecord, SubjectConfig, VerdictReply
+from . import select as sel
+from .defaults import meta_limit
+from .machine import active_topic
+from .types import UNIT_FORMS, AiRole, CycleState, Phase, RunRecord, SubjectConfig, VerdictReply
 
 VARIABLE_MARK = "=== VARIABLE ==="
 
@@ -21,7 +24,12 @@ _BASE_PATH = Path(__file__).with_name("prompts") / "base.txt"
 
 # 2번 출력 계약. 키 순서와 타입은 SoT IF-14와 같다.
 _CONTRACT = (
-    ("unit", '{"unit": str, "area": str}', "unit_chars"),
+    (
+        "unit",
+        '{"unit": str, "area": str, "form"?: "cmd"|"sql"|"path"|"script", "variant"?: "normal"|"error", '
+        '"from"?: str, "meta"?: {"stars": 1|2|3, "usage": str, "files": {"path": str, "about": str}[], "predict": bool}}',
+        "unit_chars",
+    ),
     (
         "verdict",
         '{"intent": "explain"|"hint"|"giveup", "verdict": "correct"|"partial"|"wrong"|"hold", "good": str, "look": str|null, "terms": str[]}',
@@ -62,6 +70,11 @@ _INSTRUCTION: dict[str, str] = {
     "verdict_dispute": (
         "Role verdict: the learner disputes the previous verdict in <dispute>. Judge again "
         "from the same evidence. " + _HOLD_RULE
+    ),
+    "verdict_unit_predict": (
+        "Role verdict: judge the learner's explanation only, as in the normal verdict role. The <prediction> "
+        "was written before running; it never lowers the verdict. If it differed from what the run showed, you may point "
+        "at that once in look. " + _HOLD_RULE
     ),
     "goal": (
         "Role goal: state one outcome that needs several of the allowed keys together, "
@@ -104,6 +117,10 @@ class PromptCtx:
     # arrive 역할 입력 (CO-17 8번). 이번 과제의 실행 기록과 학습자 설명들
     arrive_runs: tuple[RunRecord, ...] = ()
     learner_texts: tuple[str, ...] = ()
+    # CO-26 이미 verified인 단위 키. 카탈로그 힌트에서 뺀다.
+    verified_keys: frozenset[str] = frozenset()
+    # CO-27 오늘 수업이 오늘 것인지 가리는 시각. 없으면 오늘 수업이 없는 것으로 본다.
+    now: Optional[str] = None
 
 
 @lru_cache(maxsize=1)
@@ -118,6 +135,11 @@ def build_prefix(cfg: SubjectConfig) -> str:
         contract.append(f"- {role}: {shape} (max {getattr(cfg.limits, limit)})")
     contract.append(
         f"- unit and uses items: max {cfg.limits.unit_chars}; missing: max {cfg.limits.missing_chars}"
+    )
+    forms = ", ".join(f for f in UNIT_FORMS if cfg.rule_for(f) is not None)
+    contract.append(
+        f"- unit forms allowed in this subject: {forms}; meta.usage: max {meta_limit(cfg, 'usage_chars')}, "
+        f"meta.files: at most 3 items, about max {meta_limit(cfg, 'about_chars')}"
     )
     contract.append(
         f"- verdict look: max {cfg.limits.look_chars}; terms: at most {cfg.limits.terms_max} items, "
@@ -142,7 +164,12 @@ def build_prefix(cfg: SubjectConfig) -> str:
     )
 
 
-def _state_summary(state: CycleState, ctx: PromptCtx) -> str:
+def _topic_text(state: CycleState, ctx: PromptCtx) -> Optional[str]:
+    t = active_topic(state, ctx.now, ctx.cfg) if ctx.now is not None else None
+    return t.text if t is not None else None
+
+
+def _state_summary(role: AiRole, state: CycleState, ctx: PromptCtx) -> str:
     ch = state.challenge
     lines = [
         f"Phase: {state.phase.value}",
@@ -165,7 +192,29 @@ def _state_summary(state: CycleState, ctx: PromptCtx) -> str:
         "Terms the learner asked about: "
         + (", ".join(ctx.glossary_recent[:GLOSSARY_RECENT_N]) if ctx.glossary_recent else "none")
     )
+    topic = _topic_text(state, ctx)
+    if topic is not None and role in (AiRole.UNIT, AiRole.GOAL):
+        # CO-27 오늘 수업이 있으면 그 안에서 고르고 영역 순서는 건너뛰어도 된다.
+        lines.append(f"<topic>{topic}</topic>")
+        lines.append(
+            "Today's class topic is in <topic>. Choose inside this topic. You may skip the area order: "
+            "the unit's area may be any listed area."
+        )
+    if role is AiRole.UNIT:
+        picks = sel.catalog_picks(ctx.cfg, state.area_current, ctx.verified_keys)
+        if picks:
+            # CO-26 바뀌는 자료라 고정 앞부분(1~4번)이 아니라 7번에 싣는다.
+            lines.append("Catalog units for the current area, not yet verified, most important first:")
+            lines.extend(f"- {e.unit} (form {e.form}, stars {e.stars})" for e in picks)
+            lines.append("Choose from this list when possible. A unit outside the list is also allowed.")
     return "\n".join(lines)
+
+
+def _unit_prediction(state: CycleState) -> Optional[str]:
+    """CO-28 unit 과제에서 학습자가 먼저 쓴 예측. 빈 문장이면 없는 것으로 본다."""
+    if state.phase in (Phase.WARMUP_RUN, Phase.WARMUP_RESULT):
+        return None
+    return state.prediction if state.prediction and state.prediction.strip() else None
 
 
 def _instruction(role: AiRole, state: CycleState, ctx: PromptCtx) -> str:
@@ -174,6 +223,8 @@ def _instruction(role: AiRole, state: CycleState, ctx: PromptCtx) -> str:
             return _INSTRUCTION["verdict_dispute"]
         if state.phase in (Phase.WARMUP_RUN, Phase.WARMUP_RESULT):
             return _INSTRUCTION["verdict_warmup"]
+        if _unit_prediction(state) is not None:
+            return _INSTRUCTION["verdict_unit_predict"]
     return _INSTRUCTION[role.value]
 
 
@@ -189,8 +240,13 @@ def _input(state: CycleState, ctx: PromptCtx) -> str:
         parts.append(f"<run>\n{body}\n</run>")
     if ctx.reference:
         parts.append(f"<reference>\n{ctx.reference}\n</reference>")
-    if state.prediction is not None:
-        parts.append(f"<prediction>{state.prediction}</prediction>")
+    # 워밍업은 빈 예측도 비교 대상이라 싣는다. unit 과제는 예측이 있을 때만 싣는다 (CO-28).
+    if state.phase in (Phase.WARMUP_RUN, Phase.WARMUP_RESULT):
+        prediction = state.prediction
+    else:
+        prediction = _unit_prediction(state)
+    if prediction is not None:
+        parts.append(f"<prediction>{prediction}</prediction>")
     if ctx.dispute_text is not None:
         parts.append(f"<dispute>{ctx.dispute_text}</dispute>")
     if ctx.term_text is not None:
@@ -206,7 +262,7 @@ def build(role: AiRole, state: CycleState, ctx: PromptCtx) -> str:
     sections.append(
         f"Card search results:\n{ctx.card_results}" if ctx.card_results else "Card search results: none"
     )
-    sections.append(_state_summary(state, ctx))
+    sections.append(_state_summary(role, state, ctx))
     tail = [_instruction(role, state, ctx)]
     inp = _input(state, ctx)
     if inp:
