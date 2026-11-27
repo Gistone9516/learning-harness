@@ -31,6 +31,8 @@ export const DRAG_TAP_PX = 6;
 export const DRAG_SNAP_PX = 40;
 /** 터미널이 이보다 낮아지면 시트를 터미널 위에 얹는다(그 아래로 fit하면 줄이 깨짐) */
 export const MIN_TERM_PX = 120;
+/** 끝까지 끌어 올려도 머리 아래에 이만큼 터미널을 남긴다(시트가 머리에 붙어 답답하지 않게) */
+export const SHEET_TOP_GAP_PX = 32;
 
 /** WB-4c 끈 만큼 시트 높이를 바꾼다. 위로 끌면(dy 음수) 커진다 */
 export function dragHeight(i: { startPx: number; dy: number; minPx: number; maxPx: number }): number {

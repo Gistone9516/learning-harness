@@ -7,7 +7,7 @@ import { createDraftStore } from "../draft";
 import { createKeyPad } from "../keypad";
 import { isWide, SHEET_COLLAPSED_PX, sheetHeightPx, TAIL_LINES } from "../keyboard";
 import { selectionContext, selectionTerm } from "../term-model";
-import { arrivalArrived, challengePresented, dragHeight, DRAG_SNAP_PX, DRAG_TAP_PX, nextOpen, sheetOverlays, verdictArrived } from "../sheet-open";
+import { arrivalArrived, challengePresented, dragHeight, DRAG_SNAP_PX, DRAG_TAP_PX, nextOpen, SHEET_TOP_GAP_PX, sheetOverlays, verdictArrived } from "../sheet-open";
 import { createSocket, wsUrl } from "../socket";
 import { S } from "../strings.ko";
 import type { Store } from "../store";
@@ -167,7 +167,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     if (!moved && Math.abs(dy) < DRAG_TAP_PX) return;
     moved = true;
     open = true;
-    userPx = dragHeight({ startPx, dy, minPx: SHEET_COLLAPSED_PX, maxPx: availPx() });
+    userPx = dragHeight({ startPx, dy, minPx: SHEET_COLLAPSED_PX, maxPx: availPx() - SHEET_TOP_GAP_PX });
     layout();
   });
   const endDrag = (): void => {

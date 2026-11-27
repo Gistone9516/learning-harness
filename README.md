@@ -17,7 +17,7 @@ lh/                   v6 Python 패키지
 web/src/cycle/        v6 사이클 화면 (Vite, vanilla TS)
 web/src/parts/terminal/  xterm.js 터미널 부품
 specs/v6/             v6 명세. _인터페이스계약.md가 다른 명세보다 앞섬
-docs/기획_v6_사이클_@v6.md  v6 기획과 결정 이유
+docs/기획_v6_사이클_@v7.md  v6 기획과 결정 이유
 docs/기획_v6_과목확장_@v2.md  과목 경로, 샌드박스, 연습 보강 기획
 
 bot/ engine/ tools/   v5 (Discord 봇, Leitner 엔진, /study 게이트웨이)
