@@ -58,7 +58,7 @@ set LH_BIND=<Tailscale 주소 또는 127.0.0.1>
 .venv\Scripts\python.exe -m lh.server
 ```
 
-브라우저에서 `http://<주소>:8790/cycle.html`을 열고 토큰을 넣습니다. VM과 AI 없이 화면만 보려면 `LH_VM_FAKE=1`, `LH_AI_FAKE=<역할별 응답 폴더>`를 함께 씁니다.
+브라우저에서 `http://<주소>:8790/`(과목 목록) 또는 `http://<주소>:8790/<과목 path>/practice`(일반), `/<과목 path>/sandbox`(샌드박스)를 열고 토큰을 넣습니다. 과목 path는 `subject.json`의 `path`이고 없으면 폴더 이름입니다. 단위 카탈로그는 과목의 `config/catalog.json`에 둡니다. VM과 AI 없이 화면만 보려면 `LH_VM_FAKE=1`, `LH_AI_FAKE=<역할별 응답 폴더>`를 함께 씁니다.
 
 테스트는 `.venv\Scripts\python.exe -m pytest lh/tests -q`와 `web`에서 `npm test`입니다.
 
