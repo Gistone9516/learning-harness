@@ -24,16 +24,16 @@ def test_full_scripted_cycle(tmp_path: Path) -> None:
             # SV-8 idle에서 붙으면 system 이벤트가 들어가 첫 단위가 제시된다
             await p.wait(lambda f: f["t"] == "state" and f["s"]["seq"] == 1)
             await h.vm_ready()
-            st = h.sub().view()
+            st = h.sub().practice.view()
             assert st.phase.value == "unit_run" and st.challenge.text == "alpha one"
 
             # 학습자가 터미널에 입력하면 실행 기록이 잡힌다
             await p.send({"t": "in", "d": "echo hi\r"})
             run_frame = await p.wait(lambda f: f["t"] == "run")
             assert run_frame["r"]["cmd"] == "echo hi" and run_frame["r"]["id"] == "r-2-1"
-            await wait_until(lambda: len(h.sub().state.runs) == 1, what="run merged")
+            await wait_until(lambda: len(h.sub().practice.state.runs) == 1, what="run merged")
 
-            seq = h.sub().state.seq
+            seq = h.sub().practice.state.seq
             code, r1 = await h.act(seq, "submit", "my first explanation")
             assert code == 200 and r1["state"]["phase"] == "unit_explain"
             assert r1["state"]["last_verdict"]["verdict"] == "partial"
@@ -46,7 +46,7 @@ def test_full_scripted_cycle(tmp_path: Path) -> None:
             code, r3 = await h.act(4, "next")
             assert r3["state"]["phase"] == "unit_run" and r3["state"]["challenge"]["text"] == "beta two"
             await p.send({"t": "in", "d": "echo again\r"})
-            await wait_until(lambda: len(h.sub().state.runs) == 1, what="second run")
+            await wait_until(lambda: len(h.sub().practice.state.runs) == 1, what="second run")
             code, r4 = await h.act(5, "submit", "explain beta")
             assert r4["state"]["phase"] == "unit_explain" and r4["state"]["seq"] == 7
 
@@ -55,7 +55,7 @@ def test_full_scripted_cycle(tmp_path: Path) -> None:
             assert r5["state"]["phase"] == "combo_run"
             assert r5["state"]["challenge"]["uses"] == ["alpha one", "beta two"]
             await p.send({"t": "in", "d": "echo combo\r"})
-            await wait_until(lambda: len(h.sub().state.runs) == 1, what="combo run")
+            await wait_until(lambda: len(h.sub().practice.state.runs) == 1, what="combo run")
             code, r6 = await h.act(8, "submit", "explain combo")
             assert r6["state"]["phase"] == "combo_explain" and r6["state"]["seq"] == 9
 

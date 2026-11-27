@@ -38,6 +38,7 @@ JOBS_POLL_S = 0.2
 
 # 과목 폴더 안의 위치
 CONFIG_REL = ("config", "subject.json")
+CATALOG_REL = ("config", "catalog.json")
 STATE_DIR = "_state"
 ARCHIVE_DIR = "_state_archive"
 LOCK_FILE = ".lh-server.lock"

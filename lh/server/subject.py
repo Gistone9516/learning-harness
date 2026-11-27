@@ -14,12 +14,14 @@ from typing import Any, Awaitable, Optional
 
 from lh.core.types import (
     CycleState,
+    Mode,
     RunRecord,
     SubjectConfig,
     VmState,
     parse_ts,
 )
 from lh.memory.cards import CardStore
+from lh.memory.dirs import DirsSeen
 from lh.memory.glossary import Glossary
 from lh.memory.index import IndexScheduler, SubjectIndex
 from lh.memory.paths import StatePaths
@@ -36,8 +38,9 @@ log = logging.getLogger("lh.server.subject")
 class Client:
     """붙은 화면 하나. 보낼 프레임을 순서대로 쌓아 두고 별도 작업이 한 개씩 보낸다."""
 
-    def __init__(self, ws: Any) -> None:
+    def __init__(self, ws: Any, mode: Mode = Mode.PRACTICE) -> None:
         self.ws = ws
+        self.mode = mode  # SV-19 이 화면이 보는 모드. state와 run 프레임은 같은 모드에만 간다.
         self._queue: "asyncio.Queue[Optional[str]]" = asyncio.Queue()
         self._task: Optional["asyncio.Task[None]"] = None
         self.dropped = False
@@ -90,6 +93,81 @@ def merge_runs(
     return (existing + tuple(extra))[-keep:]
 
 
+class ModeSlot:
+    """과목 하나의 모드 하나가 가진 상태 묶음 (SV-19). 잠금은 과목이 쥐고 두 모드가 함께 쓴다.
+
+    상태, rev, 직전 수락 응답, 보류 중인 실행 기록이 모드마다 따로다. 상태를 바꾸는 쪽은
+    turn.py와 이 클래스의 실행 기록 합치기뿐이다.
+    """
+
+    def __init__(self, sub: "SubjectRuntime", mode: Mode, state: CycleState) -> None:
+        self.sub = sub
+        self.mode = mode
+        self.state = state
+        self.rev = 0
+        self.busy = False
+        self.pending_runs: list[RunRecord] = []
+        self.last_accepted: Optional[Accepted] = None
+        self._run_turn = -1
+        self._run_n = 0
+
+    # ---------------------------------------------------------------- 화면에 내려가는 상태
+
+    def view(self) -> CycleState:
+        """VmState와 dirs_seen은 저장하지 않고 그때그때 채운다 (IF-13, ME-28)."""
+        return replace(
+            self.state, vm=self.sub.vm_state, busy=self.busy, dirs_seen=tuple(self.sub.dirs.paths)
+        )
+
+    def snapshot(self) -> dict[str, Any]:
+        """HTTP 응답 본문 { state, rev } (SV-8a)."""
+        return {"state": self.view().to_dict(), "rev": self.rev}
+
+    def push_state(self) -> dict[str, Any]:
+        """rev를 하나 올리고 이 모드를 보는 화면에 state 프레임을 보낸다. 같은 내용의 HTTP 응답 본문을 돌려준다."""
+        self.rev += 1
+        snap = self.snapshot()
+        self.sub.broadcast({"t": "state", "s": snap["state"], "rev": snap["rev"]}, self.mode)
+        return snap
+
+    # ---------------------------------------------------------------- 실행 기록 (SV-8)
+
+    def next_run_id(self) -> str:
+        """IF-11 r-<턴 순번>-<n>. 턴이 도는 중에 생긴 기록은 그다음 턴에 묶이므로 순번을 하나 더한다."""
+        turn = self.state.seq + (2 if self.busy else 1)
+        if turn != self._run_turn:
+            self._run_turn, self._run_n = turn, 0
+        self._run_n += 1
+        return f"r-{turn}-{self._run_n}"
+
+    def on_run(self, rec: RunRecord) -> bool:
+        """새 실행 기록. run 프레임을 보내고, 잠금이 비어 있으면 곧바로 상태에 합친다. 상태를 보냈으면 True."""
+        self.pending_runs.append(rec)
+        self.sub.broadcast({"t": "run", "r": rec.to_dict()}, self.mode)
+        if self.sub.lock.locked():
+            return False
+        self.merge_pending()
+        return True
+
+    def merge_pending(self) -> None:
+        self.state = replace(
+            self.state, runs=merge_runs(self.state.runs, self.take_pending(), self.sub.cfg.runs.keep)
+        )
+        self.push_state()
+
+    def take_pending(self) -> list[RunRecord]:
+        out, self.pending_runs = self.pending_runs, []
+        return out
+
+    def settle_runs(self, old: CycleState, new: CycleState, now: str) -> CycleState:
+        """턴이 끝난 새 상태에 보류 기록을 합친다. 새 과제가 제시된 턴이면 제시 이전 기록은 버린다."""
+        pending = self.take_pending()
+        if new.challenge != old.challenge:
+            cut = parse_ts(now)
+            pending = [r for r in pending if parse_ts(r.ts) > cut]
+        return replace(new, runs=merge_runs(new.runs, pending, self.sub.cfg.runs.keep))
+
+
 @dataclass
 class SubjectRuntime:
     id: str
@@ -103,23 +181,30 @@ class SubjectRuntime:
     searcher: SubjectSearch
     turnlog: TurnLog
     metrics: Metrics
-    state: CycleState
+    # 모드마다 시작 상태 하나 (SV-19)
+    states: dict[Mode, CycleState]
+    dirs: DirsSeen
     vm: Optional[Vm] = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    rev: int = 0
-    busy: bool = False
-    pending_runs: list[RunRecord] = field(default_factory=list)
-    last_accepted: Optional[Accepted] = None
     clients: set[Client] = field(default_factory=set)
     track_reset_done: bool = False
-    _run_turn: int = -1
-    _run_n: int = 0
+    # 터미널은 하나라서 실행 기록은 마지막으로 입력을 보낸 화면의 모드에 속한다 (SV-19)
+    input_mode: Mode = Mode.PRACTICE
     _tasks: set["asyncio.Task[Any]"] = field(default_factory=set)
     _reset_task: Optional["asyncio.Task[Any]"] = None
     lock_file: Any = None
     glossary: Optional[Glossary] = None
+    slots: dict[Mode, ModeSlot] = field(init=False)
 
-    # ---------------------------------------------------------------- 화면에 내려가는 상태
+    def __post_init__(self) -> None:
+        self.slots = {m: ModeSlot(self, m, st) for m, st in self.states.items()}
+
+    def slot(self, mode: Mode) -> ModeSlot:
+        return self.slots[mode]
+
+    @property
+    def practice(self) -> ModeSlot:
+        return self.slots[Mode.PRACTICE]
 
     @property
     def vm_state(self) -> VmState:
@@ -130,55 +215,34 @@ class SubjectRuntime:
     def vm_ready(self) -> bool:
         return self.vm_state is VmState.READY
 
-    def view(self) -> CycleState:
-        return replace(self.state, vm=self.vm_state, busy=self.busy)
-
-    def snapshot(self) -> dict[str, Any]:
-        """HTTP 응답 본문 { state, rev } (SV-8a)."""
-        return {"state": self.view().to_dict(), "rev": self.rev}
-
-    def push_state(self) -> dict[str, Any]:
-        """rev를 하나 올리고 모든 화면에 state 프레임을 보낸다. 같은 내용의 HTTP 응답 본문을 돌려준다."""
-        self.rev += 1
-        snap = self.snapshot()
-        self.broadcast({"t": "state", "s": snap["state"], "rev": snap["rev"]})
-        return snap
-
-    def broadcast(self, frame: dict[str, Any]) -> None:
+    def broadcast(self, frame: dict[str, Any], mode: Optional[Mode] = None) -> None:
+        """mode가 없으면 붙은 모든 화면에, 있으면 그 모드를 보는 화면에만 보낸다."""
         for c in list(self.clients):
-            c.send(frame)
+            if mode is None or c.mode is mode:
+                c.send(frame)
 
-    # ---------------------------------------------------------------- 실행 기록 (SV-8)
+    # ---------------------------------------------------------------- 실행 기록 (SV-8, ME-28)
 
     def next_run_id(self) -> str:
-        """IF-11 r-<턴 순번>-<n>. 턴이 도는 중에 생긴 기록은 그다음 턴에 묶이므로 순번을 하나 더한다."""
-        turn = self.state.seq + (2 if self.busy else 1)
-        if turn != self._run_turn:
-            self._run_turn, self._run_n = turn, 0
-        self._run_n += 1
-        return f"r-{turn}-{self._run_n}"
+        return self.slot(self.input_mode).next_run_id()
 
     def on_run(self, rec: RunRecord) -> None:
-        """새 실행 기록. run 프레임을 보내고, 잠금이 비어 있으면 곧바로 상태에 합친다."""
-        self.pending_runs.append(rec)
-        self.broadcast({"t": "run", "r": rec.to_dict()})
-        if not self.lock.locked():
-            self.state = replace(
-                self.state, runs=merge_runs(self.state.runs, self.take_pending(), self.cfg.runs.keep)
-            )
-            self.push_state()
+        """새 기록은 터미널을 쓰는 모드의 상태로 간다. 지도 경로가 나왔으면 두 모드 모두에 알린다."""
+        slot = self.slot(self.input_mode)
+        changed = self.dirs.add_from_cmd(rec.cmd, [n.path for n in self.cfg.dir_map])
+        pushed = slot.on_run(rec)
+        if changed:
+            for s in self.slots.values():
+                if s is not slot or not pushed:
+                    s.push_state()
 
-    def take_pending(self) -> list[RunRecord]:
-        out, self.pending_runs = self.pending_runs, []
-        return out
-
-    def settle_runs(self, old: CycleState, new: CycleState, now: str) -> CycleState:
-        """턴이 끝난 새 상태에 보류 기록을 합친다. 새 과제가 제시된 턴이면 제시 이전 기록은 버린다."""
-        pending = self.take_pending()
-        if new.challenge != old.challenge:
-            cut = parse_ts(now)
-            pending = [r for r in pending if parse_ts(r.ts) > cut]
-        return replace(new, runs=merge_runs(new.runs, pending, self.cfg.runs.keep))
+    def flush_runs(self) -> None:
+        """잠금이 비었을 때, 턴이 도는 동안 쌓인 다른 모드의 실행 기록을 상태에 합친다."""
+        if self.lock.locked():
+            return
+        for s in self.slots.values():
+            if s.pending_runs:
+                s.merge_pending()
 
     # ---------------------------------------------------------------- 배경 작업과 VM 되돌리기
 

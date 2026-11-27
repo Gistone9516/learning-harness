@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional, Sequence
 
 from lh.core import prompt as core_prompt
-from lh.core.types import AiRole, Card, SubjectConfig, TurnRecord
+from lh.core.types import AiRole, Card, Mode, SubjectConfig, TurnRecord
 from lh.core.validate import Ok, ValidateCtx
 from lh.core.validate import parse as parse_ai
 
@@ -35,6 +35,8 @@ class Job:
     subject: str
     card_key: str
     seq: int
+    # 턴 순번은 모드마다 따로 세므로 어느 모드의 기록인지 함께 적는다 (ME-27)
+    mode: str = Mode.PRACTICE.value
 
 
 @dataclass(frozen=True)
@@ -68,9 +70,9 @@ class Writer:
 
     # ---------------------------------------------------------------- 대기열
 
-    def enqueue(self, subject: str, card_key: str, seq: int) -> None:
+    def enqueue(self, subject: str, card_key: str, seq: int, mode: str = Mode.PRACTICE.value) -> None:
         """ME-8 턴을 기록한 직후 부른다. 기다리지 않고 바로 돌아온다."""
-        self._queue.put(Job(subject, card_key, seq))
+        self._queue.put(Job(subject, card_key, seq, mode))
 
     def enqueue_rebuilt(self, subject: str, keys: Sequence[str], records: Sequence[TurnRecord]) -> None:
         """ME-7 새로 만든 카드의 gist 작업을 넣는다. 그 카드의 마지막 판정 기록을 쓴다."""
@@ -79,7 +81,7 @@ class Writer:
             judged = [r for r in mine if r.verdict is not None]
             pick = (judged or mine or [None])[-1]
             if pick is not None:
-                self.enqueue(subject, key, pick.seq)
+                self.enqueue(subject, key, pick.seq, pick.mode.value)
 
     def next_job(self, timeout: Optional[float] = None) -> Optional[Job]:
         try:
@@ -129,7 +131,7 @@ class Writer:
         if res is None:
             log.warning("턴 로그에 없는 카드라 건너뜀: %s", job.card_key)
             return
-        rec = next((r for r in records if r.seq == job.seq), None)
+        rec = next((r for r in records if r.seq == job.seq and r.mode.value == job.mode), None)
         if (
             rec is not None
             and rec.verdict is not None
@@ -146,7 +148,7 @@ class Writer:
         cfg = t.cfg
         cards = t.store.load_all().cards
         upto = [r for r in records if r.seq <= job.seq]
-        state = recover_state(upto, cfg, job.subject, cards)
+        state = recover_state(upto, cfg, job.subject, cards, rec.mode)
         ctx = core_prompt.PromptCtx(
             cfg=cfg,
             card_results=_card_block(card),

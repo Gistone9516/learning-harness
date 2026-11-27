@@ -27,7 +27,7 @@ def test_sv1_http_requires_bearer_token(tmp_path: Path) -> None:
             r = await h.client.post("/api/s/subj/act", json={"seq": 0, "action": "next"})
             assert r.status == 401
             code, b = await h.get("/api/subjects")
-            assert code == 200 and b == [{"id": "subj", "label": "Label subj"}]
+            assert code == 200 and b == [{"id": "subj", "label": "Label subj", "path": "subj", "dir_map": []}]
 
     run(body())
 
@@ -47,7 +47,7 @@ def test_sv1_ws_wrong_token_is_closed_without_frames(tmp_path: Path) -> None:
             p = await h.ws(token="nope")
             await asyncio.wait_for(p.closed.wait(), 3)
             assert p.close_code == 1008 and p.frames == []
-            assert h.sub().state.seq == 0  # 인증 실패한 연결은 시작 턴도 일으키지 않는다
+            assert h.sub().practice.state.seq == 0  # 인증 실패한 연결은 시작 턴도 일으키지 않는다
 
     run(body())
 
@@ -136,7 +136,7 @@ def test_settings_defaults_and_errors() -> None:
 def test_sv3_static_served_from_same_origin_without_cors(tmp_path: Path) -> None:
     static = tmp_path / "dist"
     (static / "assets").mkdir(parents=True)
-    (static / "index.html").write_text("<html>app</html>", encoding="utf-8")
+    (static / "cycle.html").write_text("<html>app</html>", encoding="utf-8")
     (static / "assets" / "a.js").write_text("console.log(1)", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
 
@@ -148,7 +148,7 @@ def test_sv3_static_served_from_same_origin_without_cors(tmp_path: Path) -> None
             r = await h.client.get("/assets/a.js")
             assert r.status == 200 and "console.log" in await r.text()
             r = await h.client.get("/some/route")
-            assert r.status == 200 and "app" in await r.text()  # 화면 라우팅은 index.html로
+            assert r.status == 404  # SV-18 모르는 경로는 v5 화면으로 넘기지 않는다
             r = await h.client.get("/..%2Fsecret.txt")
             assert "secret" not in await r.text()
             r = await h.client.get("/api/unknown", headers={"Authorization": f"Bearer {TOKEN}"})

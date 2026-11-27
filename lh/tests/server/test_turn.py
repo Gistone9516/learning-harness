@@ -91,7 +91,7 @@ def test_sv8_warmup_when_candidate_and_vm_ready(tmp_path: Path) -> None:
     async def body() -> None:
         async with Harness(tmp_path, folders=[folder], clock=lambda: "2026-11-27T12:00:00+00:00") as h:
             await h.vm_ready()
-            assert h.sub().state.phase is Phase.IDLE and h.sub().state.seq == 1
+            assert h.sub().practice.state.phase is Phase.IDLE and h.sub().practice.state.seq == 1
             p = await h.ws()
             await p.wait(lambda f: f["t"] == "state" and f["s"]["phase"] == "warmup_predict")
             assert h.ai.count("unit") == 0  # 워밍업은 AI 없이 복습 카드를 과제로 낸다
@@ -117,11 +117,11 @@ def test_sv8_run_during_turn_is_merged_after_it_ends(tmp_path: Path) -> None:
             p = await start_unit(h)
             gate = h.ai.gates["verdict"] = asyncio.Event()
             first = asyncio.ensure_future(h.act(1, "submit", "slow"))
-            await wait_until(lambda: h.sub().busy, what="busy")
+            await wait_until(lambda: h.sub().practice.busy, what="busy")
             await p.send({"t": "in", "d": "echo late\r"})
             late = await p.wait(lambda f: f["t"] == "run" and f["r"]["cmd"] == "echo late")
             assert late["r"]["id"] == "r-3-1"  # 턴이 도는 중 기록은 그다음 턴(seq 3)에 묶인다
-            assert [r.cmd for r in h.sub().state.runs] == ["echo hi"]  # 아직 합치지 않았다
+            assert [r.cmd for r in h.sub().practice.state.runs] == ["echo hi"]  # 아직 합치지 않았다
             gate.set()
             _, r = await first
             assert [x["cmd"] for x in r["state"]["runs"]] == ["echo hi", "echo late"]
@@ -137,7 +137,7 @@ def test_sv8_runs_before_new_challenge_are_dropped_and_keep_is_applied(tmp_path:
             await h.act(2, "submit", "y")
             gate = h.ai.gates["unit"] = asyncio.Event()
             first = asyncio.ensure_future(h.act(4, "next"))
-            await wait_until(lambda: h.sub().busy, what="busy")
+            await wait_until(lambda: h.sub().practice.busy, what="busy")
             await p.send({"t": "in", "d": "echo stale\r"})
             await p.wait(lambda f: f["t"] == "run" and f["r"]["cmd"] == "echo stale")
             await asyncio.sleep(1.1)  # 시각은 초 단위라 제시 시각이 확실히 뒤가 되게 한다
@@ -147,8 +147,8 @@ def test_sv8_runs_before_new_challenge_are_dropped_and_keep_is_applied(tmp_path:
             # IF-21 keep개만 남는다
             for i in range(5):
                 await p.send({"t": "in", "d": f"echo n{i}\r"})
-                await wait_until(lambda i=i: any(x.cmd == f"echo n{i}" for x in h.sub().state.runs), what=f"run {i}")
-            assert [x.cmd for x in h.sub().state.runs] == ["echo n2", "echo n3", "echo n4"]
+                await wait_until(lambda i=i: any(x.cmd == f"echo n{i}" for x in h.sub().practice.state.runs), what=f"run {i}")
+            assert [x.cmd for x in h.sub().practice.state.runs] == ["echo n2", "echo n3", "echo n4"]
 
     run(body())
 
@@ -182,7 +182,7 @@ def test_sv9_unit_not_found_on_vm_is_rejected(tmp_path: Path) -> None:
             )
             await h.vm_ready()
             await start_unit(h, with_run=False)
-            assert h.sub().state.challenge.text == "alpha one"
+            assert h.sub().practice.state.challenge.text == "alpha one"
             assert metrics(h)[0]["reject_reasons"] == ["unit_not_found_on_vm"]
 
     run(body())
@@ -196,7 +196,7 @@ def test_sv9a_fallback_after_max_attempts_keeps_state(tmp_path: Path) -> None:
             p = await h.ws()
             await p.wait(lambda f: f["t"] == "state" and f["s"]["fallback"] == "fallback text")
             await h.vm_ready()
-            st = h.sub().state
+            st = h.sub().practice.state
             assert st.phase is Phase.IDLE and st.seq == 0 and st.hint_rung == 0
             assert h.ai.count("unit") == 3  # ai.max_attempts, 첫 시도 포함
             assert turn_lines(h) == 0
@@ -253,12 +253,12 @@ def test_sv9b_turn_survives_client_disconnect(tmp_path: Path) -> None:
             p = await start_unit(h)
             gate = h.ai.gates["verdict"] = asyncio.Event()
             req = asyncio.ensure_future(h.act(1, "submit", "explain"))
-            await wait_until(lambda: h.sub().busy, what="busy")
+            await wait_until(lambda: h.sub().practice.busy, what="busy")
             req.cancel()  # 요청 연결이 끊긴다
             await p.close()  # 화면 WebSocket도 끊긴다
             gate.set()
-            await wait_until(lambda: turn_lines(h) == 2 and h.sub().state.seq == 2, what="turn recorded")
-            assert h.sub().busy is False
+            await wait_until(lambda: turn_lines(h) == 2 and h.sub().practice.state.seq == 2, what="turn recorded")
+            assert h.sub().practice.busy is False
             await h.drain_jobs()
             code, s = await h.get("/api/s/subj/state")
             assert s["state"]["phase"] == "unit_explain"
@@ -380,7 +380,7 @@ def test_co0a_prompt_uses_first_call_state_but_stored_state_is_original(tmp_path
             for step in ("submit", "submit", "next", "run", "submit", "next", "run", "submit", "next", "submit"):
                 if step == "run":
                     await p.send({"t": "in", "d": "echo again\r"})
-                    await wait_until(lambda: len(h.sub().state.runs) == 1, what="run merged")
+                    await wait_until(lambda: len(h.sub().practice.state.runs) == 1, what="run merged")
                     continue
                 code, r = await h.act(seq, step, None if step == "next" else "text")
                 assert code == 200, r

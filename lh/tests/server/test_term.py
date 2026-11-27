@@ -17,7 +17,7 @@ def test_sv17_term_asks_ai_stores_then_serves_cached_without_ai(tmp_path: Path) 
     async def body() -> None:
         async with Harness(tmp_path, scripts=_scripts('{"meaning": "an option you add to a command"}')) as h:
             await start_unit(h)
-            seq0, rev0 = h.sub().state.seq, h.sub().rev
+            seq0, rev0 = h.sub().practice.state.seq, h.sub().practice.rev
             code, r = await h.term("Flag", "ls -l")
             assert code == 200 and r == {"term": "Flag", "meaning": "an option you add to a command", "cached": False}
             assert h.ai.count("term") == 1
@@ -25,7 +25,7 @@ def test_sv17_term_asks_ai_stores_then_serves_cached_without_ai(tmp_path: Path) 
             assert code == 200 and r["cached"] is True and r["meaning"] == "an option you add to a command"
             assert h.ai.count("term") == 1
             # 사이클 상태, seq, 턴 기록은 그대로다
-            assert h.sub().state.seq == seq0 and h.sub().rev == rev0 and turn_lines(h) == 1
+            assert h.sub().practice.state.seq == seq0 and h.sub().practice.rev == rev0 and turn_lines(h) == 1
             data = json.loads(h.sub().paths.glossary.read_text(encoding="utf-8"))
             assert data["flag"]["asked"] == 2
 

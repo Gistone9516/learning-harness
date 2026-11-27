@@ -19,7 +19,7 @@ async def start_unit(h: Harness, with_run: bool = True) -> Any:
     await h.vm_ready()
     if with_run:
         await p.send({"t": "in", "d": "echo hi\r"})
-        await wait_until(lambda: len(h.sub().state.runs) == 1, what="run merged")
+        await wait_until(lambda: len(h.sub().practice.state.runs) == 1, what="run merged")
     return p
 
 
@@ -36,7 +36,7 @@ def test_sv4_double_press_returns_previous_response(tmp_path: Path) -> None:
             c2, r2 = await h.act(1, "submit", "same text")
             assert c1 == c2 == 200 and r1 == r2
             assert h.ai.count("verdict") == 1 and turn_lines(h) == 2
-            assert h.sub().state.seq == 2
+            assert h.sub().practice.state.seq == 2
 
     run(body())
 
@@ -63,7 +63,7 @@ def test_sv4_errors_are_not_remembered(tmp_path: Path) -> None:
             code, r = await h.act(1, "submit", "no run yet")
             assert code == 422 and r["error"] == "E_NO_RUN"
             await p.send({"t": "in", "d": "echo hi\r"})
-            await wait_until(lambda: len(h.sub().state.runs) == 1, what="run merged")
+            await wait_until(lambda: len(h.sub().practice.state.runs) == 1, what="run merged")
             code, r = await h.act(1, "submit", "no run yet")  # 같은 요청이 새로 처리된다
             assert code == 200 and r["state"]["seq"] == 2
 
@@ -99,7 +99,7 @@ def test_sv4a_reset_vm_skips_core_and_keeps_seq(tmp_path: Path) -> None:
                 await wait_until(lambda: h.sub().vm_ready, 5, "vm back")
             after = sum(1 for c in runner.calls if "revertToSnapshot" in c)
             assert after - before >= 1 and turn_lines(h) == lines
-            assert h.sub().last_accepted is None or h.sub().last_accepted.action != "reset_vm"
+            assert h.sub().practice.last_accepted is None or h.sub().practice.last_accepted.action != "reset_vm"
 
     run(body())
 
@@ -112,7 +112,7 @@ def test_sv4a_submit_in_run_phase_needs_ready_vm(tmp_path: Path) -> None:
             h.sub().vm.connection.report(VmState.DISCONNECTED)
             code, r = await h.act(1, "submit", "text")
             assert code == 503 and r["error"] == "E_VM"
-            assert h.ai.count("verdict") == 0 and h.sub().state.seq == 1
+            assert h.ai.count("verdict") == 0 and h.sub().practice.state.seq == 1
 
     run(body())
 
@@ -139,7 +139,7 @@ def test_sv5_busy_while_ai_turn_runs(tmp_path: Path) -> None:
             await start_unit(h)
             gate = h.ai.gates["verdict"] = asyncio.Event()
             first = asyncio.ensure_future(h.act(1, "submit", "slow"))
-            await wait_until(lambda: h.sub().busy, what="busy")
+            await wait_until(lambda: h.sub().practice.busy, what="busy")
             t0 = time.monotonic()
             code, r = await h.act(1, "hint")
             assert code == 409 and r["error"] == "E_BUSY" and time.monotonic() - t0 < 1  # 기다리지 않는다
@@ -209,7 +209,7 @@ def test_if23_bad_input_and_unknown_subject(tmp_path: Path) -> None:
             assert code == 404 and r["error"] == "E_SUBJECT"
             code, r = await h.act(1, "dispute", "no verdict yet")
             assert code == 409 and r["error"] == "E_PHASE"
-            assert h.sub().state.seq == 1
+            assert h.sub().practice.state.seq == 1
 
     run(body())
 

@@ -99,7 +99,7 @@ def test_sv15_config_hash_mismatch_warns_and_fixes_area(
     async def body() -> None:
         with caplog.at_level(logging.WARNING, logger="lh.server.registry"):
             async with Harness(tmp_path, folders=[folder]) as h:
-                st = h.sub().state
+                st = h.sub().practice.state
                 assert st.seq == 3 and st.area_current == "a1" and st.config_hash == cfg.config_hash
         msgs = " ".join(r.getMessage() for r in caplog.records)
         assert "oldhash" in msgs and "removed_area" in msgs
@@ -117,7 +117,7 @@ def test_me3a_missing_cycle_json_is_rebuilt_from_turn_log_on_start(tmp_path: Pat
             folder = h.folders[0]
         (folder / "_state" / "cycle.json").unlink()
         async with Harness(tmp_path, folders=[folder]) as h2:
-            st = h2.sub().state
+            st = h2.sub().practice.state
             assert st.seq == 2 and st.phase.value == "unit_explain" and st.challenge.text == "alpha one"
             assert st.last_verdict.verdict.value == "partial" and st.runs == ()
             code, r = await h2.act(2, "submit", "again")  # 되살린 상태에서 이어 간다
@@ -206,7 +206,7 @@ def test_admin_new_track_then_server_starts_fresh(tmp_path: Path) -> None:
             folder = h.folders[0]
         admin.new_track(folder)
         async with Harness(tmp_path, folders=[folder]) as h2:
-            assert h2.sub().state.seq == 0 and h2.sub().state.phase.value == "idle"
+            assert h2.sub().practice.state.seq == 0 and h2.sub().practice.state.phase.value == "idle"
             assert turn_lines(h2) == 0
 
     run(body())

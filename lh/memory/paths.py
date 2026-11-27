@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from lh.core.types import card_filename
+from lh.core.types import Mode, card_filename
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,24 @@ class StatePaths:
     @property
     def cycle(self) -> Path:
         return self.root / "cycle.json"
+
+    @property
+    def sandbox(self) -> Path:
+        """IF-28 샌드박스 모드의 상태 파일."""
+        return self.root / "sandbox.json"
+
+    def cycle_for(self, mode: Mode) -> Path:
+        return self.sandbox if mode is Mode.SANDBOX else self.cycle
+
+    @property
+    def dirs_seen(self) -> Path:
+        """ME-28 지도에서 열어 본 경로. 두 모드가 함께 쓴다."""
+        return self.root / "dirs_seen.json"
+
+    @property
+    def candidates(self) -> Path:
+        """SV-21 카탈로그에 없어 AI가 meta를 낸 단위의 후보 목록."""
+        return self.root / "catalog_candidates.jsonl"
 
     @property
     def turns(self) -> Path:

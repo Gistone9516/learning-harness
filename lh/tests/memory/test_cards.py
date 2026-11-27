@@ -209,7 +209,7 @@ def test_ME_7_deleted_card_is_rebuilt_with_same_headers_and_gist_is_queued(tmp_p
 
     queued: list = []  # type: ignore[type-arg]
     w = Writer(lambda r, p: "", lambda s: (_ for _ in ()).throw(KeyError(s)))
-    w.enqueue = lambda s, k, q: queued.append((s, k, q))  # type: ignore[method-assign]
+    w.enqueue = lambda s, k, q, m="practice": queued.append((s, k, q))  # type: ignore[method-assign]
     w.enqueue_rebuilt("subj", rebuilt, records)
     assert queued == [("subj", "u1", 2)]
 

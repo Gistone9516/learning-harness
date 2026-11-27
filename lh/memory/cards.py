@@ -12,18 +12,25 @@ from dataclasses import dataclass, field, replace
 from typing import Iterable, Optional
 
 from lh.core.types import (
+    FORM_DEFAULT,
     SCHEMA,
+    UNIT_FORMS,
+    UNIT_VARIANTS,
+    VARIANT_DEFAULT,
     Action,
     Card,
     CardKind,
     CardStatus,
     CardView,
+    ClassMark,
+    Mode,
     TurnRecord,
     Verdict,
 )
 
 from .atomic import write as atomic_write
 from .paths import StatePaths
+from .timeutil import local_date
 
 log = logging.getLogger("lh.memory.cards")
 
@@ -52,6 +59,9 @@ class _Acc:
     reveals: int = 0
     verified_at: list[str] = field(default_factory=list)
     uses: tuple[str, ...] = ()
+    form: str = FORM_DEFAULT
+    variant: str = VARIANT_DEFAULT
+    classes: list[ClassMark] = field(default_factory=list)
 
 
 def _apply_verdict(acc: _Acc, rec: TurnRecord) -> None:
@@ -76,23 +86,36 @@ def _apply_verdict(acc: _Acc, rec: TurnRecord) -> None:
         acc.status = CardStatus.HELD
 
 
-def derive_cards(records: Iterable[TurnRecord]) -> dict[str, Card]:
+def derive_cards(records: Iterable[TurnRecord], tz: str = "UTC") -> dict[str, Card]:
     """ME-5 턴 기록에서 카드 머리 필드를 계산한다. 파일을 읽지 않는 순수 함수다.
+
+    ME-26 오늘 수업(topic 행동)이 켜진 날 practice에서 다룬 카드에는 classes가 붙는다. 날짜는 tz 기준이다.
+    topic 기록은 과제를 제시하거나 판정하지 않으므로 카드를 만들거나 바꾸지 않는다.
 
     정답 공개는 action이 reveal_confirm이나 giveup인 기록이다 (hint_rung 3).
     도착지 설명을 만든 arrive 기록은 판정이 없어 카드 상태를 바꾸지 않는다 (CO-4b). 그 다음 next 기록은
     hint_rung가 0으로 돌아가므로 공개로 세지 않는다.
     """
     accs: dict[str, _Acc] = {}
+    topic: Optional[ClassMark] = None
     for rec in records:
+        if rec.mode is Mode.PRACTICE and rec.action == Action.TOPIC.value:
+            text = (rec.learner_text or "").strip()
+            topic = ClassMark(local_date(rec.ts, tz), text) if text else None
+            continue
         ch = rec.challenge
         if ch is None or ch.card_key is None:
             continue
         acc = accs.get(ch.card_key)
         if acc is None:
             kind = CardKind.COMBO if ch.kind in _COMBO_KINDS else CardKind.UNIT
-            acc = accs[ch.card_key] = _Acc(ch.card_key, kind, ch.area, rec.ts, rec.ts)
+            acc = accs[ch.card_key] = _Acc(
+                ch.card_key, kind, ch.area, rec.ts, rec.ts, form=ch.form, variant=ch.variant
+            )
         acc.last_seen = rec.ts
+        if rec.mode is Mode.PRACTICE and topic is not None and topic.date == local_date(rec.ts, tz):
+            if topic not in acc.classes:
+                acc.classes.append(topic)
         if ch.kind in _COMBO_KINDS and ch.uses:
             acc.uses = tuple(sorted(ch.uses))
         if ch.kind not in _STATUS_KINDS:
@@ -123,6 +146,9 @@ def derive_cards(records: Iterable[TurnRecord]) -> dict[str, Card]:
             neighbors=neighbors,
             gist=None,
             missing=(),
+            form=a.form,
+            variant=a.variant,
+            classes=tuple(a.classes),
         )
     return out
 
@@ -183,6 +209,9 @@ def render(card: Card, schema: int = SCHEMA) -> str:
         f"last_verified: {lv}",
         f"fails: {card.fails}",
         f"neighbors: {_fmt_list(card.neighbors)}",
+        f"form: {card.form}",
+        f"variant: {card.variant}",
+        f"classes: {json.dumps([c.to_dict() for c in card.classes], ensure_ascii=False)}",
         "---",
         f"gist: {_one_line(card.gist)}" if card.gist else "gist:",
         "missing:",
@@ -220,6 +249,14 @@ def parse(text: str) -> CardFile:
     try:
         lv = fields["last_verified"]
         schema = int(fields["schema"])
+        # ME-26 옛 카드에는 form, variant, classes가 없고 cmd, normal, 빈 목록으로 읽는다.
+        form = fields.get("form", FORM_DEFAULT)
+        variant = fields.get("variant", VARIANT_DEFAULT)
+        if form not in UNIT_FORMS or variant not in UNIT_VARIANTS:
+            raise ValueError(f"형식 값이 맞지 않음: {form}, {variant}")
+        raw_classes = json.loads(fields.get("classes", "[]"))
+        if not isinstance(raw_classes, list):
+            raise ValueError("classes가 목록이 아님")
         card = Card(
             key=fields["key"],
             kind=CardKind(fields["kind"]),
@@ -232,8 +269,11 @@ def parse(text: str) -> CardFile:
             neighbors=_parse_list(fields["neighbors"]),
             gist=gist,
             missing=tuple(missing),
+            form=form,
+            variant=variant,
+            classes=tuple(ClassMark.from_dict(c) for c in raw_classes),
         )
-    except (KeyError, ValueError) as e:
+    except (KeyError, ValueError, TypeError) as e:
         raise CardCorrupt(f"머리 필드 오류: {e}") from e
     return CardFile(card=card, schema=schema)
 
@@ -253,8 +293,9 @@ class RefreshResult:
 class CardStore:
     """cards/ 폴더. 카드마다 잠금을 따로 쥔다 (ME-22)."""
 
-    def __init__(self, paths: StatePaths) -> None:
+    def __init__(self, paths: StatePaths, tz: str = "UTC") -> None:
         self.paths = paths
+        self.tz = tz  # ME-26 classes의 날짜를 가르는 과목 시간대
         self._locks: dict[str, threading.RLock] = {}
         self._guard = threading.Lock()
 
@@ -291,7 +332,7 @@ class CardStore:
 
     def refresh(self, key: str, records: Iterable[TurnRecord]) -> Optional[RefreshResult]:
         """ME-4 머리 필드만 턴 로그에서 다시 계산해 쓴다. gist와 missing은 파일 것을 보존한다."""
-        derived = derive_cards(records).get(key)
+        derived = derive_cards(records, self.tz).get(key)
         if derived is None:
             return None
         return self._apply(derived)
@@ -299,7 +340,7 @@ class CardStore:
     def refresh_all(self, records: Iterable[TurnRecord]) -> list[str]:
         """모든 카드를 맞추고 새로 만든 카드의 키를 돌려준다 (ME-7)."""
         rebuilt = []
-        for key, card in derive_cards(records).items():
+        for key, card in derive_cards(records, self.tz).items():
             if self._apply(card).rebuilt:
                 rebuilt.append(key)
         return rebuilt

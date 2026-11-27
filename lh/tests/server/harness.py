@@ -248,11 +248,18 @@ class Harness:
         return r.status, body
 
     async def act(
-        self, seq: int, action: str, text: Optional[str] = None, name: str = "subj", raw: Optional[Any] = None
+        self,
+        seq: int,
+        action: str,
+        text: Optional[str] = None,
+        name: str = "subj",
+        raw: Optional[Any] = None,
+        mode: Optional[str] = None,
     ) -> tuple[int, Any]:
         assert self.client is not None
         body = raw if raw is not None else {"seq": seq, "action": action, **({} if text is None else {"text": text})}
-        r = await self.client.post(f"/api/s/{name}/act", json=body, headers=AUTH)
+        query = f"?mode={mode}" if mode is not None else ""
+        r = await self.client.post(f"/api/s/{name}/act{query}", json=body, headers=AUTH)
         return r.status, await r.json()
 
     async def term(self, term: Any, context: Any = None, name: str = "subj") -> tuple[int, Any]:
@@ -263,11 +270,13 @@ class Harness:
         r = await self.client.post(f"/api/s/{name}/term", json=body, headers=AUTH)
         return r.status, await r.json()
 
-    async def ws(self, name: str = "subj", auth: bool = True, token: str = TOKEN) -> Probe:
+    async def ws(
+        self, name: str = "subj", auth: bool = True, token: str = TOKEN, mode: Optional[str] = None
+    ) -> Probe:
         assert self.client is not None
         ws = await self.client.ws_connect(f"/api/s/{name}/ws")
         probe = Probe(ws)
         self._probes.append(probe)
         if auth:
-            await probe.send({"t": "auth", "token": token})
+            await probe.send({"t": "auth", "token": token, **({} if mode is None else {"mode": mode})})
         return probe
