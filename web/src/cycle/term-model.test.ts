@@ -118,6 +118,12 @@ describe("WB-9 WB-23 WB-25 스타일 규칙", () => {
     expect(css).not.toMatch(/is-wide[^{]*cy-top[^{]*\{[^}]*margin-top:\s*0/);
   });
 
+  it("WB-9 판정 문단은 flex가 아니어서 용어가 글 흐름 안에 남는다", () => {
+    expect(rule(".cy-vtext")).not.toMatch(/display:\s*(flex|grid)/);
+    const src = readFileSync(new URL("./view/sheet.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/el\("p", \{ class: "[^"]*cy-vrow/);
+  });
+
   it("WB-23 용어는 점선 밑줄", () => {
     expect(rule(".cy-tw")).toMatch(/underline dotted/);
   });

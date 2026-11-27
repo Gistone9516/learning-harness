@@ -67,7 +67,8 @@ button { cursor: pointer; }
 .cy-vrow { display: flex; align-items: baseline; gap: var(--lh-s2); }
 .cy-vhead { align-items: center; }
 .cy-vlabel { flex: none; font-size: 12px; color: var(--lh-ink-faint); }
-.cy-vtext { color: var(--lh-ink-soft); font-size: 14px; min-width: 0; }
+/* 판정 문단은 블록이다. flex로 두면 용어 span마다 칸이 생겨 글이 세로 단으로 쪼개진다(WB-9) */
+.cy-vtext { margin: 0; color: var(--lh-ink-soft); font-size: 14px; min-width: 0; }
 /* WB-23 용어와 말풍선 */
 .cy-tw { position: relative; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .cy-tip { position: absolute; left: 0; top: 100%; margin-top: var(--lh-s1); z-index: 5; min-width: 120px; max-width: 240px; padding: var(--lh-s2) var(--lh-s3); border-radius: var(--lh-r-xs); background: var(--lh-ink); color: var(--lh-surface); font-size: 13px; line-height: 1.4; text-decoration: none; cursor: default; }

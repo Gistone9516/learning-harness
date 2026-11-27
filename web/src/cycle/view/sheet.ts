@@ -107,7 +107,7 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
 
   /** 좋았던 점과 더 볼 곳을 이어진 한 문단으로. 문장 안의 용어는 누를 수 있다(WB-9, WB-23) */
   function verdictParagraph(good: string, look: string | null, terms: string[]): HTMLElement {
-    const para = el("p", { class: "cy-vrow cy-vtext" });
+    const para = el("p", { class: "cy-vtext" });
     appendTermText(para, good, splitTerms(good, terms), "good", bubble);
     if (look !== null) {
       para.append(" ");
