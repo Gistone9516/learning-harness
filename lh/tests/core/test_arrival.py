@@ -301,6 +301,15 @@ def test_rule_18_arrive_persona_and_sections():
     r = next(x for x in p.splitlines() if x.startswith("18. "))
     for part in ("guide", "beginner", "what it does", "line by line", "analogy", "where it is used", '"why"'):
         assert part in r
+    # 소제목은 과목과 턴마다 같아야 한다(2026-11-27, 패널 문구 일관성)
+    for title in ("무엇을 하나요", "이번 출력 읽기", "비유로 보면", "어디에 쓰나요"):
+        assert f'"{title}"' in r
+
+
+def test_rule_21_korean_register_is_haeyo():
+    p = build_prefix(make_cfg())
+    r = next(x for x in p.splitlines() if x.startswith("21. "))
+    assert "해요체" in r and "합니다체" in r and "음슴체" in r and "보여 줘요" in r
 
 
 def test_arrive_contract_line_and_verdict_intent_in_prefix():
