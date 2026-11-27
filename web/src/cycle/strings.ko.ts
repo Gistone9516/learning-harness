@@ -117,6 +117,16 @@ export const S = {
   mapTitle: "디렉터리 지도",
   topicHolder: "오늘 수업 주제 (60자까지)",
 
+  // 사용한 명령 기록(WB-39 ~ WB-41)
+  paneLearn: "학습",
+  paneHistory: "기록",
+  paneSwitchLabel: "칸 전환",
+  historyEmpty: "아직 오류 없이 끝난 명령이 없어요",
+  relNow: "방금",
+  relMin: (n: number) => `${n}분 전`,
+  relHour: (n: number) => `${n}시간 전`,
+  relDay: (n: number) => `${n}일 전`,
+
   // VM 띠(WB-20)
   vmConnecting: "연결 중",
   vmReconnecting: "다시 연결 중",

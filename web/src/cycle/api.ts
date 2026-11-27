@@ -1,7 +1,7 @@
 // HTTP 호출(server.md 3절). 모든 요청은 Authorization: Bearer 토큰을 단다(SV-1). 토큰은 URL에 넣지 않는다.
 // fetch와 토큰 공급 함수를 주입받는다.
 
-import type { Action, CycleState, ErrorCode, Mode, SubjectItem, TermReply } from "./types";
+import type { Action, CycleState, ErrorCode, HistoryReply, Mode, SubjectItem, TermReply } from "./types";
 
 /** E_NETWORK는 서버가 아니라 화면에서 만든 값이다(연결 실패, 본문 해석 실패) */
 export type ApiErrorCode = ErrorCode | "E_NETWORK";
@@ -29,6 +29,8 @@ export interface Api {
   act(id: string, req: ActRequest): Promise<ApiResult<CycleState>>;
   /** WB-23, WB-24 용어 뜻. 사이클 상태를 바꾸지 않는다(SV-17) */
   term(id: string, term: string, context?: string): Promise<ApiResult<TermReply>>;
+  /** WB-41 SV-24 사용한 명령 기록. 사이클 상태를 바꾸지 않는다 */
+  history(id: string, mode: Mode): Promise<ApiResult<HistoryReply>>;
 }
 
 export interface ApiConfig {
@@ -116,6 +118,14 @@ export function createApi(cfg: ApiConfig): Api {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(req),
       }),
+    async history(id, mode) {
+      const r = await call(`/api/s/${encodeURIComponent(id)}/history?mode=${mode}`, { method: "GET" });
+      if ("ok" in r) return r;
+      if (r.status >= 400) return toFail(r.status, r.body);
+      const b = r.body;
+      if (!isObj(b) || !Array.isArray(b.groups)) return { ok: false, error: "E_NETWORK", detail: "bad body" };
+      return { ok: true, value: { groups: b.groups as HistoryReply["groups"] } };
+    },
     async term(id, term, context) {
       const r = await call(`/api/s/${encodeURIComponent(id)}/term`, {
         method: "POST",

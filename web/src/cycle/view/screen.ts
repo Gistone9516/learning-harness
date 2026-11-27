@@ -17,6 +17,10 @@ import type { DirMapItem } from "../dir-map-model";
 import { fontSizeFor, mountTerminal } from "../../parts/terminal";
 import { el } from "./dom";
 import { createDirMap } from "./dirmap";
+import { historyInsert, isSqlSubject } from "../history-model";
+import { paneAfterSwipe, paneOnEvent, swipeLocks, SWIPE_BLOCK_SELECTOR, type Pane } from "../pane-model";
+import type { HistoryReply } from "../types";
+import { createHistoryPane, createPaneBar } from "./history";
 import { createHeader } from "./header";
 import { createKeyBar } from "./keys";
 import { createNotice } from "./notice";
@@ -84,6 +88,60 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   // WB-32 디렉터리 지도. 시트 자리에 보이며 시트 손잡이 규칙(WB-4c)을 그대로 따른다
   const dirmap = createDirMap({ onClose: () => setMap(false) });
   sheet.root.append(dirmap.root);
+  // WB-39 학습 칸과 기록 칸. 기록 칸이 열리면 학습 칸 요소는 CSS로 가린다(지도와 같은 방식)
+  let pane: Pane = "learn";
+  let hist: HistoryReply | null = null;
+  let histSeq = 0;
+  const histPane = createHistoryPane({ onInsert: (cmd) => term.insert(historyInsert(cmd, isSqlSubject(store.get().state))) });
+  const paneBar = createPaneBar((p) => setPane(p));
+  sheet.handle.after(paneBar.dots, paneBar.segment);
+  sheet.root.append(histPane.root);
+  const loadHistory = (): void => {
+    const my = ++histSeq;
+    void deps.api.history(deps.subject, deps.mode).then((r) => {
+      if (my !== histSeq) return;
+      if (r.ok) {
+        hist = r.value;
+        histPane.render(hist, Date.now());
+      } else if (r.error === "E_AUTH") deps.onAuthLost();
+    });
+  };
+  const setPane = (p: Pane): void => {
+    pane = p;
+    sheet.root.classList.toggle("is-history", p === "history");
+    paneBar.sync(p);
+    if (p === "history") {
+      histPane.render(hist, Date.now());
+      loadHistory();
+    }
+  };
+  // WB-40 휴대폰은 시트 본문을 가로로 밀어 칸을 바꾼다. 손잡이와 터미널에는 걸지 않는다
+  let swipe: { id: number; x: number; y: number; locked: boolean } | null = null;
+  sheet.root.addEventListener("pointerdown", (e) => {
+    if (isWide(window.innerWidth) || !e.isPrimary || e.button > 0) return;
+    if ((e.target as Element).closest(SWIPE_BLOCK_SELECTOR)) return;
+    if ((window.getSelection()?.toString() ?? "") !== "") return;
+    swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, locked: false };
+  });
+  sheet.root.addEventListener("pointermove", (e) => {
+    if (!swipe || e.pointerId !== swipe.id || swipe.locked) return;
+    const dx = e.clientX - swipe.x;
+    const dy = e.clientY - swipe.y;
+    if (swipeLocks(dx, dy)) {
+      swipe.locked = true;
+      sheet.root.setPointerCapture(e.pointerId);
+    } else if (Math.abs(dy) >= 10) swipe = null;
+  });
+  sheet.root.addEventListener("pointerup", (e) => {
+    const s = swipe;
+    swipe = null;
+    if (!s || !s.locked || e.pointerId !== s.id) return;
+    const next = paneAfterSwipe(pane, e.clientX - s.x, e.clientY - s.y);
+    if (next !== pane) setPane(next);
+  });
+  sheet.root.addEventListener("pointercancel", () => {
+    swipe = null;
+  });
   header.mapBtn.hidden = deps.dirMap.length === 0;
   header.mapBtn.addEventListener("click", () => setMap(!mapOpen));
   const frame = el("div", { class: "cy-frame" }, header.root, body, keyBar.root, sheet.root);
@@ -120,7 +178,11 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
         switch (m.t) {
           case "out": return term.write(m.d);
           case "state": store.applyState(m.s, m.rev); return;
-          case "run": return store.addRun(m.r);
+          case "run":
+            store.addRun(m.r);
+            // WB-39 기록 칸이 열려 있으면 새 실행마다 다시 불러온다
+            if (pane === "history") loadHistory();
+            return;
           case "vm": return store.setVm(m.v, m.detail);
           case "note": store.pushNote(m.d); return;
         }
@@ -233,9 +295,14 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     sheet.render(snap.state);
     if (mapOpen) dirmap.render(deps.dirMap, snap.state.dirs_seen ?? []);
     keyBar.sync();
-    if (challengePresented(prev, snap.state)) setOpen("challenge_presented");
-    else if (arrivalArrived(prev, snap.state)) setOpen("arrival_arrived");
-    else if (verdictArrived(prev, snap.state)) setOpen("verdict_arrived");
+    if (challengePresented(prev, snap.state)) {
+      setOpen("challenge_presented");
+      if (paneOnEvent(pane, "challenge_presented") !== pane) setPane("learn");
+    } else if (arrivalArrived(prev, snap.state)) setOpen("arrival_arrived");
+    else if (verdictArrived(prev, snap.state)) {
+      setOpen("verdict_arrived");
+      if (paneOnEvent(pane, "verdict_arrived") !== pane) setPane("learn");
+    }
     prev = snap.state;
   };
   const offStore = store.subscribe(renderAll);

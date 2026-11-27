@@ -43,8 +43,12 @@ export function taskLine(c: Challenge | null, phase?: Phase): TaskLine | null {
  * 큰따옴표 안에서도 bash가 \, $, `, "를 풀어 버리므로 넷 모두 앞에 \를 붙인다.
  */
 export function insertText(c: Challenge): string {
-  if (c.form === "sql") return `sql "${c.text.replace(/[\\$`"]/g, (m) => "\\" + m)}"`;
-  return c.text;
+  return c.form === "sql" ? sqlWrap(c.text) : c.text;
+}
+
+/** WB-29 SQL 문장을 sql "..."로 감싼다. 기록 칸(WB-41)도 같은 규칙을 쓴다 */
+export function sqlWrap(text: string): string {
+  return `sql "${text.replace(/[\\$`"]/g, (m) => "\\" + m)}"`;
 }
 
 /** WB-31 도착지의 관련 파일 경로를 탭했을 때 넣을 글자. 실행은 학습자가 누른다 */

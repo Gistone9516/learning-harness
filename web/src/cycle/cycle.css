@@ -197,3 +197,23 @@ button { cursor: pointer; }
 .cy-reset-row { display: flex; justify-content: flex-end; align-items: center; }
 .cy-reset-small { border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-xs); background: transparent; padding: var(--lh-s1) var(--lh-s3); font-size: 12px; color: var(--lh-ink-mid); }
 .cy-reset-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-s2); font-size: 13px; }
+
+/* WB-39 두 칸 시트. 기록 칸이 열리면 학습 칸 요소를 가린다. 지도(WB-32)가 열리면 지도가 앞선다 */
+.cy-sheet { touch-action: pan-y; }
+.cy-sheet.is-history > :not(.cy-handle):not(.cy-pdots):not(.cy-seg):not(.cy-history) { display: none; }
+.cy-history { display: none; }
+.cy-sheet.is-history > .cy-history { display: flex; flex-direction: column; gap: var(--lh-s2); }
+/* WB-40 휴대폰 점 두 개, PC 두 칸 전환 버튼. 굵은 글씨를 쓰지 않는다(WB-22) */
+.cy-pdots { flex: none; display: flex; justify-content: center; gap: var(--lh-s2); margin-top: calc(-1 * var(--lh-s1)); }
+.cy-pdots i { width: 6px; height: 6px; border-radius: var(--lh-r-pill); background: var(--lh-line-strong); }
+.cy-pdots i.is-on { background: var(--lh-primary); }
+.cy-seg { display: none; flex: none; gap: var(--lh-s1); align-self: flex-start; padding: 2px; border-radius: var(--lh-r-sm); background: var(--lh-surface-sunk); }
+.cy-seg-btn { border: 0; border-radius: var(--lh-r-xs); background: transparent; padding: var(--lh-s1) var(--lh-s3); font-size: 13px; color: var(--lh-ink-mid); }
+.cy-seg-btn.is-on { background: var(--lh-surface); color: var(--lh-ink); }
+.cy-frame.is-wide .cy-pdots { display: none; }
+.cy-frame.is-wide .cy-seg { display: flex; }
+/* WB-41 기록 줄. 잔잔한 면, 40px 이상 */
+.cy-hrow, .cy-hitem { display: flex; align-items: center; gap: var(--lh-s3); width: 100%; box-sizing: border-box; min-height: 40px; padding: var(--lh-s2) var(--lh-s3); border: 0; border-radius: var(--lh-r-xs); background: var(--lh-surface-sunk); text-align: left; font-size: 13px; }
+.cy-hitem { margin-left: var(--lh-s3); width: calc(100% - var(--lh-s3)); background: var(--lh-surface-soft); }
+.cy-hkey, .cy-hcmd { flex: 1; min-width: 0; font-family: var(--lh-font-mono); color: var(--lh-ink); overflow-wrap: anywhere; }
+.cy-hcount, .cy-hwhen { flex: none; color: var(--lh-ink-faint); font-size: 12px; }

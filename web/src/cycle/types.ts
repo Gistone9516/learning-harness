@@ -94,6 +94,22 @@ export interface TermReply {
   cached: boolean;
 }
 
+/** IF-38 HistoryReply. 오류 없이 끝난 명령을 첫 낱말로 묶은 것. last 내림차순 */
+export interface HistoryItem {
+  cmd: string;
+  count: number;
+  last: string;
+}
+export interface HistoryGroup {
+  key: string;
+  count: number;
+  last: string;
+  items: HistoryItem[];
+}
+export interface HistoryReply {
+  groups: HistoryGroup[];
+}
+
 /** IF-13c 도착지 설명. summary는 바로 보이고 sections는 자세히를 눌러야 펼쳐진다 */
 export interface Arrival {
   summary: string;
