@@ -421,7 +421,7 @@ def test_CO_28_prediction_survives_into_judging_phase():
 def sandbox_st(cfg=None, runs=True):
     cfg = cfg or cfg_ext()
     st = new_sandbox_state("subj", cfg)
-    return replace(st, runs=(RunRecord("r-1-1", "SELECT 1", "1", False, 0, NOW),) if runs else ())
+    return replace(st, runs=(RunRecord("r-1-1", 'sql "SELECT 1"', "1", False, 0, NOW),) if runs else ())
 
 
 def test_new_sandbox_state():
@@ -453,14 +453,14 @@ def test_CO_23_sandbox_review_with_text_asks_verdict_and_stores_it():
 @pytest.mark.parametrize("text", [None, "", "   "])
 def test_CO_23_sandbox_review_without_text_asks_arrive_with_fixed_fields(text):
     cfg = cfg_ext()
-    st = replace(sandbox_st(cfg), runs=(RunRecord("r-1-1", "/etc/hosts", "x", False, 0, NOW),))
+    st = replace(sandbox_st(cfg), runs=(RunRecord("r-1-1", "show  it", "x", False, 0, NOW),))
     assert step_first(st, "review", ctx_for(cfg), text).need_ai is AiRole.ARRIVE
     res = {"summary": "s", "sections": [{"title": "t", "body": "b"}], "terms": []}
     r = go(st, "review", ctx_for(cfg), "arrive", res, text=text)
     assert r.state.arrival.summary == "s" and r.state.last_verdict is None and r.state.phase is Phase.SANDBOX
-    assert r.state.arrival.usage == "name lookup"  # IF-33 catalog meta, form path
-    assert r.state.arrival.files == (FileNote("/etc/hosts", "static names"),)
-    assert r.record.challenge.form == "path"
+    assert r.state.arrival.usage == "rare"  # IF-33 카탈로그 meta, cmd 형식
+    assert r.state.arrival.files == ()
+    assert r.record.challenge.form == "cmd"
 
 
 def test_CO_23_sandbox_review_replaces_previous_result():
@@ -485,19 +485,22 @@ def test_CO_23_review_outside_sandbox_is_e_phase():
 
 def test_CO_29_sandbox_target_form_cmd_fallback_and_catalog():
     cfg = cfg_ext()
-    t = sandbox_target(RunRecord("r", "SELECT  1", "", False, 0, NOW), cfg)
+    t = sandbox_target(RunRecord("r", 'sql "SELECT  1"', "", False, 0, NOW), cfg)
     assert (t.kind, t.form, t.card_key, t.area) == ("unit", "sql", "sql:SELECT 1", "a1")
     assert t.meta.source == "catalog"
-    # sql 패턴을 만족하는 글자가 아니면(여기서는 한글) path, script도 아니라 cmd로 떨어진다
     t = sandbox_target(RunRecord("r", "한글 명령", "", False, 0, NOW), cfg)
     assert (t.form, t.card_key, t.meta, t.area) == ("cmd", "한글 명령", None, "a1")
 
 
-def test_CO_29_sandbox_target_takes_first_matching_form_in_config_order():
-    cfg = make_cfg(unit_rules={"path": {}, "sql": {}})
-    assert sandbox_target(RunRecord("r", "/etc", "", False, 0, NOW), cfg).form == "path"
-    assert sandbox_target(RunRecord("r", "ls /etc", "", False, 0, NOW), cfg).form == "sql"
-    assert sandbox_target(RunRecord("r", "ls", "", False, 0, NOW), make_cfg()).form == "cmd"
+def test_CO_29_sandbox_target_is_sql_only_for_the_wrapper():
+    cfg = make_cfg(unit_rules={"path": {}, "sql": {}, "script": {}})
+    # 셸 명령은 패턴이 넓은 sql, script에 맞아도 cmd다
+    assert sandbox_target(RunRecord("r", "ls /etc", "", False, 0, NOW), cfg).form == "cmd"
+    assert sandbox_target(RunRecord("r", "python3 run.py", "", False, 0, NOW), cfg).form == "cmd"
+    t = sandbox_target(RunRecord("r", 'sql "SELECT \\"a\\", \\$x"', "", False, 0, NOW), cfg)
+    assert (t.form, t.text) == ("sql", 'SELECT "a", $x')
+    # sql을 허용하지 않는 과목에서는 감싸개 명령도 cmd다
+    assert sandbox_target(RunRecord("r", 'sql "SELECT 1"', "", False, 0, NOW), make_cfg()).form == "cmd"
 
 
 # 오늘 수업

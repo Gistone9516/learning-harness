@@ -59,6 +59,9 @@ from .types import (
 )
 
 E_PHASE = "E_PHASE"
+# CO-29 sql 감싸개 명령 sql "..."와 화면이 큰따옴표 안에 붙인 \ 이스케이프(WB-36)
+_SQL_WRAP = re.compile(r'sql "((?:[^"\\]|\\.)*)"')
+_SQL_UNESCAPE = re.compile(r"\\(.)")
 E_NO_RUN = "E_NO_RUN"
 E_BAD_INPUT = "E_BAD_INPUT"
 
@@ -519,12 +522,18 @@ def _plan_reveal(state: CycleState) -> _Plan:
 
 
 def sandbox_target(run: RunRecord, cfg: SubjectConfig) -> Challenge:
-    """CO-29 샌드박스 review의 대상. 실행 기록의 명령이 단위 글자가 되고, 형식은 과목 unit_rules에서
-    패턴이 처음으로 맞는 것(없으면 cmd)이다. 카탈로그에 있으면 meta와 영역을 거기서 가져온다."""
+    """CO-29 샌드박스 review의 대상. 실행 기록의 명령이 단위 글자가 된다. 카탈로그에 있으면 meta와 영역을 거기서 가져온다.
+
+    형식은 과목이 sql을 허용하고 명령이 sql 감싸개(VM-17)일 때만 sql이고(감싼 따옴표를 벗긴 문장이 단위),
+    그 밖에는 언제나 cmd다. sql과 script의 기본 패턴은 아무 ASCII 명령에나 맞아서, 패턴으로 고르면
+    ls 같은 셸 명령까지 sql로 잡혔다(통합 검토, 2026-11-27).
+    """
     text = normalize_unit(run.cmd)
-    form = next(
-        (f for f in cfg.unit_rules if re.fullmatch(cfg.unit_rules[f].pattern, text)), FORM_DEFAULT
-    )
+    form = FORM_DEFAULT
+    m = _SQL_WRAP.fullmatch(text)
+    if m is not None and cfg.rule_for("sql") is not None:
+        form = "sql"
+        text = normalize_unit(_SQL_UNESCAPE.sub(r"\1", m.group(1)))
     key = form_unit_key(text, form)
     entry = cfg.catalog_entry(key)
     area = entry.area if entry is not None else cfg.areas[0].id
