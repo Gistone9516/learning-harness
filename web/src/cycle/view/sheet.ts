@@ -4,9 +4,12 @@
 import { isSubmitKey } from "../chrome-model";
 import type { Controller } from "../controller";
 import {
+  allowsTopic,
   comparisonOf,
   deriveSheet,
+  isSandbox,
   menuItems,
+  TOPIC_MAX,
   runsView,
   type MenuItemId,
   type SheetModel,
@@ -14,7 +17,8 @@ import {
 import { S } from "../strings.ko";
 import type { CycleState } from "../types";
 import { splitTerms } from "../term-model";
-import { arrivalKey, hasSections, keepExpanded } from "../arrival-model";
+import { arrivalKey, hasDetails, keepExpanded } from "../arrival-model";
+import { lsInsert } from "../chrome-model";
 import { clear, el } from "./dom";
 import { appendTermText, type TermBubble } from "./term-bubble";
 
@@ -26,8 +30,19 @@ export interface Sheet {
   render(s: CycleState): void;
 }
 
-export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
+export interface SheetOpts {
+  /** WB-31 관련 파일 경로를 탭하면 터미널 입력줄에 글자를 넣는다 */
+  onInsert: (text: string) => void;
+}
+
+export function createSheet(ctrl: Controller, bubble: TermBubble, opts: SheetOpts): Sheet {
   const handle = el("button", { class: "cy-handle", type: "button", "aria-label": S.sheetHandle }, el("span", { class: "cy-handle-bar" }));
+  // WB-35 샌드박스에서만 보이는 VM 되돌리기. 메뉴 안이 아니라 시트 위쪽에 바로 둔다(확인은 한 번)
+  const sbxReset = el("button", { class: "cy-reset-small", type: "button" }, S.menuResetVm);
+  const sbxYes = el("button", { class: "cy-btn-small", type: "button" }, S.resetConfirmYes);
+  const sbxNo = el("button", { class: "cy-btn-small is-quiet", type: "button" }, S.btnCancel);
+  const sbxAsk = el("span", { class: "cy-reset-ask", hidden: true }, S.resetConfirm, sbxYes, sbxNo);
+  const sbxRow = el("div", { class: "cy-reset-row", hidden: true }, sbxReset, sbxAsk);
   const topLine = el("div", { class: "cy-top" });
   const arrivalBox = el("div", { class: "cy-arrival", hidden: true });
   const hint = el("div", { class: "cy-hint", hidden: true });
@@ -42,10 +57,11 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
   const textarea = el("textarea", { class: "cy-textarea", rows: "3", hidden: true });
   const menuBtn = el("button", { class: "cy-more", type: "button", "aria-label": S.menuLabel }, "⋯");
   const menu = el("div", { class: "cy-menu", hidden: true });
+  const topicCancel = el("button", { class: "cy-btn-small is-quiet", type: "button", hidden: true }, S.btnCancel);
   const primary = el("button", { class: "cy-primary", type: "button" });
   const dotsBusy = el("span", { class: "cy-wait", hidden: true }, el("i"), el("i"), el("i"));
-  const actions = el("div", { class: "cy-actions" }, menuBtn, primary, dotsBusy);
-  const root = el("section", { class: "cy-sheet" }, handle, topLine, arrivalBox, hint, confirm, compare, runsBtn, runsList, label, textarea, actions, menu);
+  const actions = el("div", { class: "cy-actions" }, menuBtn, topicCancel, primary, dotsBusy);
+  const root = el("section", { class: "cy-sheet" }, handle, sbxRow, topLine, arrivalBox, hint, confirm, compare, runsBtn, runsList, label, textarea, actions, menu);
 
   let cur: CycleState | null = null;
   let model: SheetModel | null = null;
@@ -59,7 +75,7 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
   let arrivalOpen = false;
   let hadText = false;
 
-  const slot = (): "main" | "dispute" => (model?.disputing ? "dispute" : "main");
+  const slot = (): "main" | "dispute" | "topic" => (model?.topic ? "topic" : model?.disputing ? "dispute" : "main");
 
   textarea.addEventListener("input", () => {
     ctrl.setInput(slot(), textarea.value);
@@ -82,6 +98,20 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
   primary.addEventListener("click", () => {
     if (model?.primary && !model.primary.locked) void ctrl.pressPrimary(model.primary.kind);
   });
+  sbxReset.addEventListener("click", () => {
+    sbxAsk.hidden = false;
+    sbxReset.hidden = true;
+  });
+  const closeSbxAsk = (): void => {
+    sbxAsk.hidden = true;
+    sbxReset.hidden = false;
+  };
+  sbxNo.addEventListener("click", closeSbxAsk);
+  sbxYes.addEventListener("click", () => {
+    closeSbxAsk();
+    void ctrl.resetVm();
+  });
+  topicCancel.addEventListener("click", () => ctrl.cancel());
   confirmYes.addEventListener("click", () => void ctrl.confirmReveal());
   confirmNo.addEventListener("click", () => ctrl.cancel());
   runsBtn.addEventListener("click", () => {
@@ -102,7 +132,10 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
       return;
     }
     menu.hidden = true;
-    void ctrl.pickMenu(id);
+    // WB-34 오늘 수업 칸이 열리면 바로 쓸 수 있게 초점을 준다
+    void ctrl.pickMenu(id).then(() => {
+      if (id === "topic") textarea.focus();
+    });
   }
 
   /** 좋았던 점과 더 볼 곳을 이어진 한 문단으로. 문장 안의 용어는 누를 수 있다(WB-9, WB-23) */
@@ -151,7 +184,7 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
     const sum = el("p", { class: "cy-arrival-sum" });
     appendTermText(sum, a.summary, splitTerms(a.summary, a.terms), "arrival-sum", bubble);
     arrivalBox.append(head, sum);
-    if (!hasSections(a)) return;
+    if (!hasDetails(a)) return;
     const toggle = el("button", { class: "cy-more-link", type: "button" }, arrivalOpen ? S.arrivalLess : S.arrivalMore);
     toggle.addEventListener("click", () => {
       arrivalOpen = !arrivalOpen;
@@ -160,6 +193,19 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
     arrivalBox.append(toggle);
     if (!arrivalOpen) return;
     const list = el("div", { class: "cy-arrival-list" });
+    // WB-31 고정 칸은 sections 앞에 둔다. 값이 없는 칸은 두지 않는다. 문단은 flex가 아니다(WB-9)
+    if (a.usage) {
+      list.append(el("div", { class: "cy-arrival-sec" }, el("div", { class: "cy-arrival-title" }, S.arrivalUsage), el("p", { class: "cy-arrival-body" }, a.usage)));
+    }
+    if (a.files && a.files.length > 0) {
+      const files = el("div", { class: "cy-arrival-sec" }, el("div", { class: "cy-arrival-title" }, S.arrivalFiles));
+      for (const f of a.files) {
+        const pathBtn = el("button", { class: "cy-file-path", type: "button" }, f.path);
+        pathBtn.addEventListener("click", () => opts.onInsert(lsInsert(f.path)));
+        files.append(el("div", { class: "cy-file" }, pathBtn, el("span", { class: "cy-file-about" }, f.about)));
+      }
+      list.append(files);
+    }
     a.sections.forEach((sec, i) => {
       const body = el("p", { class: "cy-arrival-body" });
       appendTermText(body, sec.body, splitTerms(sec.body, a.terms), `arrival-${i}`, bubble);
@@ -202,6 +248,10 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
 
   function renderMenu(s: CycleState): void {
     clear(menu);
+    const items = menuItems(s, allowsTopic(s));
+    // 샌드박스처럼 항목이 없으면 더보기 자체를 두지 않는다
+    menuBtn.hidden = items.length === 0;
+    if (items.length === 0) menu.hidden = true;
     if (menu.hidden) return;
     if (resetAsk) {
       const yes = el("button", { class: "cy-btn-small", type: "button" }, S.resetConfirmYes);
@@ -219,7 +269,7 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
       menu.append(el("div", { class: "cy-menu-ask" }, S.resetConfirm), el("div", { class: "cy-menu-row" }, yes, no));
       return;
     }
-    for (const it of menuItems(s)) {
+    for (const it of items) {
       const b = el("button", { class: "cy-menu-item", type: "button" }, it.label);
       b.addEventListener("click", () => pickMenu(it.id));
       menu.append(b);
@@ -234,6 +284,11 @@ export function createSheet(ctrl: Controller, bubble: TermBubble): Sheet {
     renderArrival(m);
     renderHint(m);
     confirm.hidden = !m.confirmReveal;
+    sbxRow.hidden = !isSandbox(s);
+    topicCancel.hidden = !m.topic;
+    // WB-34 오늘 수업은 60자까지
+    if (m.topic) textarea.setAttribute("maxlength", String(TOPIC_MAX));
+    else textarea.removeAttribute("maxlength");
 
     compare.hidden = m.comparison === null;
     clear(compare);

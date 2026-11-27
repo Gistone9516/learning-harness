@@ -11,6 +11,9 @@ export const S = {
   subjectsTitle: "과목 선택",
   subjectsEmpty: "열 수 있는 과목이 없음",
   loading: "불러오는 중",
+  modePractice: "연습",
+  modeSandbox: "샌드박스",
+  routeUnknown: "없는 주소임. 과목을 골라 주세요",
 
   // 시트 맨 위 한 줄
   preparing: "준비 중",
@@ -25,6 +28,8 @@ export const S = {
   titleReexplain: "다시 설명",
   titleAnswer: "내 답",
   titleDispute: "이의",
+  titleTopic: "오늘 수업",
+  titleSandbox: "내 설명",
 
   // 주 버튼
   btnSend: "보내기",
@@ -34,6 +39,7 @@ export const S = {
   btnFinalDone: "다 고쳤음",
   btnDispute: "이의 보내기",
   btnCancel: "취소",
+  btnReview: "방금 것 봐 줘",
 
   // 판정 표시(WB-9)
   verdictLabel: {
@@ -72,6 +78,7 @@ export const S = {
   menuReveal: "정답 보기",
   menuDispute: "이의 제기",
   menuResetVm: "VM 되돌리기",
+  menuTopic: "오늘 수업",
   resetConfirm: "실습 VM을 처음 상태로 되돌릴까?",
   resetConfirmYes: "되돌리기",
 
@@ -96,6 +103,17 @@ export const S = {
   fullscreenOff: "전체 화면 끄기",
   fullscreenFail: "이 브라우저에서는 전체 화면을 열 수 없어요",
   areaDone: "완료",
+  sandboxTask: "샌드박스",
+  // 중요도 별(WB-30)
+  starsLabel: { 3: "매일 쓴다", 2: "상황이 오면 쓴다", 1: "알아 두면 좋다" } as Record<1 | 2 | 3, string>,
+  // 도착지 고정 칸(WB-31)
+  arrivalUsage: "현업 쓰임",
+  arrivalFiles: "관련 파일",
+  // 디렉터리 지도(WB-32)
+  mapOpen: "디렉터리 지도",
+  mapClose: "닫기",
+  mapTitle: "디렉터리 지도",
+  topicHolder: "오늘 수업 주제 (60자까지)",
 
   // VM 띠(WB-20)
   vmConnecting: "연결 중",

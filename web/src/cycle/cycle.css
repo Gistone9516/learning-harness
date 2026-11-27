@@ -145,3 +145,41 @@ button { cursor: pointer; }
 .cy-frame.is-wide .cy-keys { display: none; }
 .cy-frame.is-wide .cy-sheet { grid-column: 2; grid-row: 2; height: auto; border-radius: 0; box-shadow: none; border-left: 1px solid var(--lh-line); }
 .cy-frame.is-wide .cy-handle { display: none; }
+
+/* WB-28 과목 선택. 과목마다 두 모드로 가는 길을 함께 둔다 */
+.cy-card-name { margin-bottom: var(--lh-s3); }
+.cy-modes { display: flex; gap: var(--lh-s2); }
+.cy-mode { flex: 1; padding: var(--lh-s3); border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-sm); background: var(--lh-surface-sunk); }
+.cy-route-note { margin-top: calc(-1 * var(--lh-s2)); }
+
+/* WB-30 중요도 별. 옅은 색이고 굵게 쓰지 않는다(WB-22) */
+.cy-stars { flex: none; border: 0; background: transparent; padding: 0 var(--lh-s1); color: var(--lh-ink-faint); font-size: 12px; letter-spacing: 1px; line-height: 1.6; }
+
+/* WB-32 디렉터리 지도 버튼은 전체 화면 버튼(.cy-fs, 오른쪽 위) 왼쪽에 놓아 그 자리를 가리지 않는다 */
+.cy-map-btn { position: absolute; top: var(--lh-s1); right: calc(var(--lh-s2) + 32px + var(--lh-s1)); width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--lh-r-xs); background: transparent; color: var(--lh-ink-faint); font-size: 18px; line-height: 1; }
+.cy-map-btn.is-on { color: var(--lh-primary); }
+/* WB-34 오늘 수업 한 줄 */
+.cy-topic { margin: 0 0 var(--lh-s2); color: var(--lh-ink-faint); font-size: 12px; }
+/* WB-29 새 머리 요소는 입력 모드(term, sheet)에서 숨는다 */
+:root[data-input] .cy-map-btn,
+:root[data-input] .cy-topic { display: none; }
+
+/* WB-32 지도 패널. 열려 있으면 시트 안에서 손잡이만 남기고 나머지를 가린다 */
+.cy-sheet.is-map > :not(.cy-handle):not(.cy-dirmap) { display: none; }
+.cy-dirmap { display: flex; flex-direction: column; gap: var(--lh-s2); }
+.cy-map-head { display: flex; justify-content: space-between; align-items: center; }
+.cy-map-list { display: flex; flex-direction: column; }
+.cy-map-row { display: block; width: 100%; box-sizing: border-box; text-align: left; border: 0; background: transparent; padding: var(--lh-s2) 0 var(--lh-s2) calc(var(--d, 0) * 14px); font-family: var(--lh-font-mono); font-size: 13px; }
+.cy-map-row.is-seen { color: var(--lh-ink); }
+.cy-map-row.is-unseen { color: var(--lh-ink-faint); opacity: 0.55; }
+.cy-map-label { padding: 0 0 var(--lh-s2) calc(var(--d, 0) * 14px + 14px); color: var(--lh-ink-soft); font-size: 13px; line-height: 1.5; }
+
+/* WB-31 도착지 고정 칸. 관련 파일은 블록이며 flex가 아니다(WB-9) */
+.cy-file { display: block; margin-bottom: var(--lh-s2); }
+.cy-file-path { display: block; border: 0; background: transparent; padding: 0; text-align: left; font-family: var(--lh-font-mono); font-size: 12px; color: var(--lh-primary-strong); }
+.cy-file-about { display: block; color: var(--lh-ink-soft); }
+
+/* WB-35 샌드박스의 VM 되돌리기. 시트 위쪽에 바로 보이는 작은 버튼 */
+.cy-reset-row { display: flex; justify-content: flex-end; align-items: center; }
+.cy-reset-small { border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-xs); background: transparent; padding: var(--lh-s1) var(--lh-s3); font-size: 12px; color: var(--lh-ink-mid); }
+.cy-reset-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-s2); font-size: 13px; }

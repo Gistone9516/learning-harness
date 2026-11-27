@@ -18,9 +18,11 @@ export interface SheetUi {
   disputing: boolean;
   /** 정답 공개 확인을 띄웠는가(WB-10) */
   confirmReveal: boolean;
+  /** 오늘 수업 입력 칸을 열었는가(WB-34). 없으면 닫힘 */
+  topic?: boolean;
 }
 
-export type PrimaryKind = "send" | "next" | "retry" | "dispute" | "final";
+export type PrimaryKind = "send" | "next" | "retry" | "dispute" | "final" | "review" | "topic";
 
 export interface Primary {
   kind: PrimaryKind;
@@ -68,7 +70,18 @@ export interface SheetModel {
   disputing: boolean;
   /** 정답 공개 확인이 실제로 보이는가 */
   confirmReveal: boolean;
+  /** 오늘 수업 입력 모드가 실제로 적용되었는가(WB-34) */
+  topic: boolean;
 }
+
+/** WB-35 샌드박스 단계인가 */
+export const isSandbox = (s: CycleState): boolean => s.phase === "sandbox";
+
+/** WB-34 오늘 수업은 일반 모드에서만 받는다(IF-35) */
+export const allowsTopic = (s: CycleState): boolean => !isSandbox(s);
+
+/** WB-34 오늘 수업 글자 수 상한 */
+export const TOPIC_MAX = 60;
 
 export const canDispute = (s: CycleState): boolean =>
   isVerdictPhase(s.phase) && s.last_verdict !== null && !s.disputed && s.hint_rung !== 3; // CO-4a
@@ -132,6 +145,8 @@ function byPhase(s: CycleState, locked: boolean, hasText: boolean): PhasePart {
     case "idle":
       return { top: { kind: "text", text: S.preparing }, inputTitle: null, primary: null, comparison: null };
     case "warmup_predict":
+    case "unit_predict":
+      // WB-33 단위 예측은 워밍업 예측과 같은 시트다. 빈 문장도 보낼 수 있다
       return {
         top: { kind: "text", text: S.predictPrompt },
         inputTitle: S.titlePredict,
@@ -156,6 +171,13 @@ function byPhase(s: CycleState, locked: boolean, hasText: boolean): PhasePart {
     case "combo_run":
       return { top: none, inputTitle: S.titleExplain, primary: runButton(s, locked), comparison: null };
     case "unit_explain":
+      // WB-33 예측한 단위면 판정 뒤에 예측과 실행 결과를 나란히 보인다(WB-11과 같은 부품)
+      return {
+        top: verdictTop(s),
+        inputTitle: S.titleReexplain,
+        primary: judgeButton(s, locked, hasText),
+        comparison: s.challenge?.meta?.predict === true && s.prediction !== null ? comparisonOf(s) : null,
+      };
     case "combo_explain":
       return { top: verdictTop(s), inputTitle: S.titleReexplain, primary: judgeButton(s, locked, hasText), comparison: null };
     case "why_answer":
@@ -169,6 +191,14 @@ function byPhase(s: CycleState, locked: boolean, hasText: boolean): PhasePart {
       };
     case "track_done":
       return { top: { kind: "text", text: S.trackDone }, inputTitle: null, primary: null, comparison: null };
+    case "sandbox":
+      // WB-35 설명 칸과 주 버튼 "방금 것 봐 줘" 하나. 판정과 도착지 카드는 일반 모드와 같은 부품이다
+      return {
+        top: verdictTop(s),
+        inputTitle: S.titleSandbox,
+        primary: { kind: "review", label: S.btnReview, locked },
+        comparison: null,
+      };
   }
 }
 
@@ -202,6 +232,13 @@ export function deriveSheet(s: CycleState, ui: SheetUi, input = ""): SheetModel 
     primary = { kind: "retry", label: s.phase === "idle" ? S.btnRetryIdle : S.btnResend, locked: s.busy };
   }
 
+  // 오늘 수업(WB-34): 입력 칸 하나와 보내기. 이의와 같은 방식으로 칸 제목과 주 버튼을 바꾼다
+  const topic = ui.topic === true && allowsTopic(s);
+  if (topic) {
+    inputTitle = S.titleTopic;
+    primary = { kind: "topic", label: S.btnSend, locked: s.busy };
+  }
+
   return {
     top,
     arrival: s.arrival,
@@ -210,27 +247,33 @@ export function deriveSheet(s: CycleState, ui: SheetUi, input = ""): SheetModel 
     inputTitle,
     primary,
     comparison: base.comparison,
-    showRunsSummary: inputTitle !== null && s.phase !== "warmup_predict",
+    showRunsSummary: inputTitle !== null && s.phase !== "warmup_predict" && s.phase !== "unit_predict" && !topic,
     runsCount: s.runs.length,
     disputing,
     confirmReveal: ui.confirmReveal && nextHintIsReveal(s),
+    topic,
   };
 }
 
 // 더보기 메뉴(WB-8)
 
-export type MenuItemId = "hint" | "dispute" | "reset_vm";
+export type MenuItemId = "hint" | "dispute" | "topic" | "reset_vm";
 
 export interface MenuItem {
   id: MenuItemId;
   label: string;
 }
 
-/** 지금 허용되는 행동만 돌려준다. VM 되돌리기는 언제나 있다 */
-export function menuItems(s: CycleState): MenuItem[] {
+/**
+ * 지금 허용되는 행동만 돌려준다. VM 되돌리기는 일반 모드에서 언제나 있다.
+ * 오늘 수업(WB-34)은 withTopic일 때만 더한다. 샌드박스에는 메뉴 항목이 없고 VM 되돌리기는 시트 위쪽 작은 버튼이다(WB-35).
+ */
+export function menuItems(s: CycleState, withTopic = false): MenuItem[] {
+  if (isSandbox(s)) return [];
   const items: MenuItem[] = [];
   if (canHint(s)) items.push({ id: "hint", label: nextHintIsReveal(s) ? S.menuReveal : S.menuHint });
   if (canDispute(s)) items.push({ id: "dispute", label: S.menuDispute });
+  if (withTopic) items.push({ id: "topic", label: S.menuTopic });
   items.push({ id: "reset_vm", label: S.menuResetVm });
   return items;
 }
@@ -270,5 +313,6 @@ export function runsView(runs: RunRecord[], expanded: ReadonlySet<string>): RunV
 
 /** 실행 단계에서 보내기를 눌렀을 때 실행 기록이 없으면 서버까지 보내지 않는다(WB-12) */
 export function blockedForNoRun(s: CycleState, action: Action): boolean {
-  return action === "submit" && isRunPhase(s.phase) && s.runs.length === 0;
+  const needsRun = (action === "submit" && isRunPhase(s.phase)) || (action === "review" && isSandbox(s));
+  return needsRun && s.runs.length === 0;
 }

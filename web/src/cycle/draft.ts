@@ -3,7 +3,7 @@
 
 import type { Timers } from "./timers";
 
-export type DraftSlot = "main" | "dispute";
+export type DraftSlot = "main" | "dispute" | "topic";
 
 export interface DraftStore {
   load(subject: string, slot: DraftSlot): string;

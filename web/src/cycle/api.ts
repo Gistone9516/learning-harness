@@ -1,7 +1,7 @@
 // HTTP 호출(server.md 3절). 모든 요청은 Authorization: Bearer 토큰을 단다(SV-1). 토큰은 URL에 넣지 않는다.
 // fetch와 토큰 공급 함수를 주입받는다.
 
-import type { Action, CycleState, ErrorCode, SubjectItem, TermReply } from "./types";
+import type { Action, CycleState, ErrorCode, Mode, SubjectItem, TermReply } from "./types";
 
 /** E_NETWORK는 서버가 아니라 화면에서 만든 값이다(연결 실패, 본문 해석 실패) */
 export type ApiErrorCode = ErrorCode | "E_NETWORK";
@@ -34,6 +34,8 @@ export interface Api {
 export interface ApiConfig {
   /** 같은 출처이므로 기본은 빈 문자열이다 */
   baseUrl?: string;
+  /** IF-28 state와 act에 ?mode= 로 붙는다. 없으면 붙이지 않고 서버가 practice로 본다 */
+  mode?: Mode;
   getToken: () => string | null;
   fetchImpl?: typeof fetch;
 }
@@ -59,6 +61,7 @@ export function parseStateBody(body: unknown): { state: CycleState; rev?: number
 export function createApi(cfg: ApiConfig): Api {
   const doFetch = cfg.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const base = cfg.baseUrl ?? "";
+  const modeQuery = cfg.mode ? `?mode=${cfg.mode}` : "";
 
   async function call(path: string, init: RequestInit): Promise<{ status: number; body: unknown } | ApiFail> {
     const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
@@ -106,9 +109,9 @@ export function createApi(cfg: ApiConfig): Api {
         ? { ok: true, value: r.body as SubjectItem[] }
         : { ok: false, error: "E_NETWORK", detail: "bad body" };
     },
-    state: (id) => stateCall(`/api/s/${encodeURIComponent(id)}/state`, { method: "GET" }),
+    state: (id) => stateCall(`/api/s/${encodeURIComponent(id)}/state${modeQuery}`, { method: "GET" }),
     act: (id, req) =>
-      stateCall(`/api/s/${encodeURIComponent(id)}/act`, {
+      stateCall(`/api/s/${encodeURIComponent(id)}/act${modeQuery}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(req),

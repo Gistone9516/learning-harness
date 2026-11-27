@@ -12,9 +12,11 @@ import { createSocket, wsUrl } from "../socket";
 import { S } from "../strings.ko";
 import type { Store } from "../store";
 import type { Timers } from "../timers";
-import type { CycleState } from "../types";
+import type { CycleState, Mode } from "../types";
+import type { DirMapItem } from "../dir-map-model";
 import { fontSizeFor, mountTerminal } from "../../parts/terminal";
 import { el } from "./dom";
+import { createDirMap } from "./dirmap";
 import { createHeader } from "./header";
 import { createKeyBar } from "./keys";
 import { createNotice } from "./notice";
@@ -24,6 +26,10 @@ import { bindViewport, type ViewportInfo } from "./viewport";
 
 export interface ScreenDeps {
   subject: string;
+  /** IF-28 화면 모드. 소켓 인증에 실린다(REST의 mode는 api가 붙인다) */
+  mode: Mode;
+  /** IF-37 과목의 디렉터리 지도. 비어 있으면 지도 버튼을 두지 않는다 */
+  dirMap: DirMapItem[];
   api: Api;
   store: Store;
   timers: Timers;
@@ -51,7 +57,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   const header = createHeader({ timers, onInsert: (t) => term.insert(t) });
   const notice = createNotice({ store, timers, onRetryReset: () => void ctrl.resetVm() });
   const bubble = createTermBubble({ api: deps.api, subject: deps.subject });
-  const sheet = createSheet(ctrl, bubble);
+  const sheet = createSheet(ctrl, bubble, { onInsert: (t) => term.insert(t) });
   // WB-24 터미널 위 오른쪽의 뜻 보기. 글자를 골랐을 때만 보인다
   const lookup = el("button", { class: "cy-lookup", type: "button", hidden: true, [ANCHOR_ATTR]: "1" }, S.termLookup);
   const termWrap = el("div", { class: "cy-termwrap" }, termHost, lookup);
@@ -73,6 +79,11 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   });
   document.addEventListener("fullscreenchange", syncFs);
   header.root.append(fsBtn);
+  // WB-32 디렉터리 지도. 시트 자리에 보이며 시트 손잡이 규칙(WB-4c)을 그대로 따른다
+  const dirmap = createDirMap({ onClose: () => setMap(false) });
+  sheet.root.append(dirmap.root);
+  header.mapBtn.hidden = deps.dirMap.length === 0;
+  header.mapBtn.addEventListener("click", () => setMap(!mapOpen));
   const frame = el("div", { class: "cy-frame" }, header.root, body, keyBar.root, sheet.root);
   root.replaceChildren(frame);
 
@@ -93,6 +104,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   const socket = createSocket({
     url: wsUrl(location, deps.subject),
     getToken: deps.getToken,
+    mode: deps.mode,
     timers,
     handlers: {
       onOpen: () => {
@@ -121,6 +133,18 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   let dragging = false;
   let vp: ViewportInfo = { keyboardUp: false, input: null, visibleHeight: window.innerHeight, windowHeight: window.innerHeight };
   let prev: CycleState | null = null;
+  let mapOpen = false;
+  const setMap = (on: boolean): void => {
+    mapOpen = on;
+    sheet.root.classList.toggle("is-map", on);
+    dirmap.root.hidden = !on;
+    header.mapBtn.classList.toggle("is-on", on);
+    if (on) {
+      dirmap.render(deps.dirMap, store.get().state?.dirs_seen ?? []);
+      open = true;
+    }
+    layout();
+  };
 
   const layout = (): void => {
     const wide = isWide(window.innerWidth);
@@ -197,6 +221,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     if (!snap.state) return;
     header.render(snap.state);
     sheet.render(snap.state);
+    if (mapOpen) dirmap.render(deps.dirMap, snap.state.dirs_seen ?? []);
     keyBar.sync();
     if (challengePresented(prev, snap.state)) setOpen("challenge_presented");
     else if (arrivalArrived(prev, snap.state)) setOpen("arrival_arrived");

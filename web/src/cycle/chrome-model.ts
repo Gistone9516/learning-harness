@@ -1,7 +1,7 @@
 // 상단 줄과 VM 띠, 입력 칸의 순수 규칙(WB-6, WB-7, WB-19, WB-20).
 
 import { S } from "./strings.ko";
-import type { AreaProgress, Challenge, VmState } from "./types";
+import type { AreaProgress, Challenge, Phase, VmState } from "./types";
 
 /** WB-6 영역 이름 말풍선이 보이는 시간 */
 export const BUBBLE_MS = 2000;
@@ -31,9 +31,33 @@ export interface TaskLine {
   tappable: boolean;
 }
 
-export function taskLine(c: Challenge | null): TaskLine | null {
+/** WB-35 샌드박스 단계의 과제 줄은 "샌드박스" 한 줄이며 탭 동작이 없다 */
+export function taskLine(c: Challenge | null, phase?: Phase): TaskLine | null {
+  if (phase === "sandbox") return { text: S.sandboxTask, tappable: false };
   if (!c) return null;
   return { text: c.text, tappable: c.kind === "unit" || c.kind === "warmup" };
+}
+
+/** WB-36 과제 줄을 탭했을 때 터미널에 넣을 글자. sql은 sql "..."로 감싸고(VM-17) 안쪽 큰따옴표는 \"로 바꾼다. 나머지는 글자 그대로다 */
+export function insertText(c: Challenge): string {
+  if (c.form === "sql") return `sql "${c.text.replace(/"/g, '\\"')}"`;
+  return c.text;
+}
+
+/** WB-31 도착지의 관련 파일 경로를 탭했을 때 넣을 글자. 실행은 학습자가 누른다 */
+export const lsInsert = (path: string): string => `ls -l ${path}`;
+
+export interface StarsLine {
+  count: 1 | 2 | 3;
+  /** 누르면 말풍선으로 뜨는 한 줄 */
+  label: string;
+}
+
+/** WB-30 중요도 별. meta가 없으면 아무것도 두지 않는다 */
+export function starsLine(c: Challenge | null): StarsLine | null {
+  const n = c?.meta?.stars;
+  if (n !== 1 && n !== 2 && n !== 3) return null;
+  return { count: n, label: S.starsLabel[n] };
 }
 
 export interface VmBand {
