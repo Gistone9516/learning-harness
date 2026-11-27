@@ -6,6 +6,18 @@ import re
 # VM-9 토큰 형식
 TOKEN_RE = re.compile(r"^[A-Za-z0-9._+-]+$")
 
+# VM-18 path, script 형식의 토큰 (경로 글자 허용)
+PATH_TOKEN_RE = re.compile(r"^[A-Za-z0-9._+~/-]+$")
+
+# VM-18, VM-19 과목 config에 없을 때 쓰는 형식별 기본 명령 (vm 폴더 안 기본값)
+DEFAULT_EXISTS_PATH_CMD = "test -e -- {token}"
+DEFAULT_EXISTS_SCRIPT_CMD = "test -f -- {token}"
+DEFAULT_REFERENCE_CMDS = {
+    "sql": ("sql \"HELP '{token}'\"",),
+    "script": ("pydoc3 {token}",),
+    "path": ("man 5 {basename}",),
+}
+
 # VM-14 SSH 대기
 SSH_WAIT_INTERVAL_S = 2.0
 SSH_WAIT_MAX_S = 90.0
