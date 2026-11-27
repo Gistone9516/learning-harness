@@ -25,6 +25,21 @@ export function nextOpen(open: boolean, ev: SheetOpenEvent): boolean {
   }
 }
 
+/**
+ * WB-4c 손잡이로 고르는 시트 단계. 전체는 시트를 터미널 위에 얹어 판정과 도착지 설명을 넓게 읽게 한다.
+ * 누르면 접힘, 펼침, 전체 순으로 돌고, 밀면 한 단계씩 오르내린다.
+ */
+export type SheetStep = "collapsed" | "open" | "full";
+
+export function tapStep(s: SheetStep): SheetStep {
+  return s === "collapsed" ? "open" : s === "open" ? "full" : "collapsed";
+}
+
+export function swipeStep(s: SheetStep, dir: "up" | "down"): SheetStep {
+  if (dir === "up") return s === "collapsed" ? "open" : "full";
+  return s === "full" ? "open" : "collapsed";
+}
+
 /** 새 과제가 제시되었는가. 접힌 시트 안의 입력 칸에는 초점을 줄 수 없으므로 새 과제마다 펼친다 (WB-4) */
 export function challengePresented(prev: CycleState | null, next: CycleState): boolean {
   if (next.challenge === null) return false;

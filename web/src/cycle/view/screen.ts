@@ -7,7 +7,10 @@ import { createDraftStore } from "../draft";
 import { createKeyPad } from "../keypad";
 import { isWide, sheetHeightPx, TAIL_LINES } from "../keyboard";
 import { selectionContext, selectionTerm } from "../term-model";
-import { arrivalArrived, challengePresented, nextOpen, verdictArrived } from "../sheet-open";
+import { arrivalArrived, challengePresented, nextOpen, swipeStep, tapStep, verdictArrived, type SheetStep } from "../sheet-open";
+
+/** 손잡이를 이만큼 밀어야 단계가 바뀐다 */
+const SWIPE_PX = 30;
 import { createSocket, wsUrl } from "../socket";
 import { S } from "../strings.ko";
 import type { Store } from "../store";
@@ -103,6 +106,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
 
   // 시트 접힘과 펼침(WB-4)
   let open = false;
+  let full = false;
   let vp: ViewportInfo = { keyboardUp: false, input: null, visibleHeight: window.innerHeight, windowHeight: window.innerHeight };
   let prev: CycleState | null = null;
 
@@ -112,18 +116,50 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     const h = sheetHeightPx({ open, keyboardUp: vp.keyboardUp, windowHeight: vp.windowHeight, visibleHeight: vp.visibleHeight });
     frame.style.setProperty("--sheet-h", wide ? "auto" : `${h}px`);
     sheet.root.classList.toggle("is-open", open || wide);
+    // WB-4c 전체 단계는 시트를 터미널 위에 얹는다. 머리는 가리지 않는다
+    const isFull = full && open && !wide && !vp.keyboardUp;
+    sheet.root.classList.toggle("is-full", isFull);
+    frame.style.setProperty("--hdr-h", `${header.root.offsetHeight}px`);
     // WB-4a 보조 키는 터미널에 칠 때만 보인다
     keyBar.root.hidden = !(vp.keyboardUp && !wide && vp.input !== "sheet");
     // 터미널은 남은 높이를 쓰므로 레이아웃이 자리를 잡은 뒤 크기를 맞춘다. 시트 입력 중에는 터미널이 숨어 있어 맞추지 않는다
+    // 전체 단계에서는 터미널이 시트 아래에 가려지므로 크기를 그대로 둔다(내렸을 때 줄이 흔들리지 않게)
+    if (isFull) return;
     if (vp.input !== "sheet") requestAnimationFrame(() => term.fit());
     else tail.textContent = term.tailLines(TAIL_LINES).join("\n");
   };
 
   const setOpen = (ev: Parameters<typeof nextOpen>[1]): void => {
     open = nextOpen(open, ev);
+    if (!open) full = false;
     layout();
   };
-  sheet.handle.addEventListener("click", () => setOpen(open ? "handle_down" : "handle_up"));
+  const setStep = (s: SheetStep): void => {
+    open = s !== "collapsed";
+    full = s === "full";
+    layout();
+  };
+  const step = (): SheetStep => (!open ? "collapsed" : full ? "full" : "open");
+  // 손잡이를 밀어 오르내린다. 밀었으면 뒤따르는 click은 무시한다
+  let swipeY: number | null = null;
+  let swiped = false;
+  sheet.handle.addEventListener("touchstart", (e) => {
+    swipeY = e.touches[0]?.clientY ?? null;
+    swiped = false;
+  }, { passive: true });
+  sheet.handle.addEventListener("touchend", (e) => {
+    const y = e.changedTouches[0]?.clientY;
+    if (swipeY === null || y === undefined || Math.abs(y - swipeY) < SWIPE_PX) return;
+    swiped = true;
+    setStep(swipeStep(step(), y < swipeY ? "up" : "down"));
+  }, { passive: true });
+  sheet.handle.addEventListener("click", () => {
+    if (swiped) {
+      swiped = false;
+      return;
+    }
+    setStep(tapStep(step()));
+  });
   sheet.textarea.addEventListener("focus", () => setOpen("focus_input"));
 
   const renderAll = (): void => {

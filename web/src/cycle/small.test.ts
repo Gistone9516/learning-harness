@@ -8,7 +8,7 @@ import { createDraftStore } from "./draft";
 import { inputMode, isKeyboardUp, isWide, sheetHeightPx, SHEET_COLLAPSED_PX } from "./keyboard";
 import { applyCtrl, createKeyPad, KEY_ROW } from "./keypad";
 import { createSession, orderSubjects, pickSubject } from "./session";
-import { nextOpen, verdictArrived } from "./sheet-open";
+import { nextOpen, swipeStep, tapStep, verdictArrived } from "./sheet-open";
 import { backoffMs, wsUrl } from "./socket";
 import { S } from "./strings.ko";
 import { fakeTimers, makeState, memStorage } from "./test-fixtures";
@@ -150,6 +150,16 @@ describe("WB-3 WB-4 WB-5 높이와 시트", () => {
     expect(css).toMatch(/:root\[data-input="sheet"\] \.cy-body/);
     expect(css).toMatch(/\.cy-term \{ overscroll-behavior: contain; \}/);
     expect(css).toMatch(/:root\[data-input="sheet"\] \.cy-tail/);
+  });
+
+  it("WB-4c 손잡이: 누르면 접힘 펼침 전체 순, 밀면 한 단계씩", () => {
+    expect(tapStep("collapsed")).toBe("open");
+    expect(tapStep("open")).toBe("full");
+    expect(tapStep("full")).toBe("collapsed");
+    expect(swipeStep("open", "up")).toBe("full");
+    expect(swipeStep("full", "up")).toBe("full");
+    expect(swipeStep("full", "down")).toBe("open");
+    expect(swipeStep("open", "down")).toBe("collapsed");
   });
 
   it("WB-4a 출력 끝은 뒤쪽 빈 줄을 떼고 마지막 n줄", () => {
