@@ -171,10 +171,39 @@ review_score(card: Card, now: str, cfg) -> float
 
 - **CO-22** 먼저 줄마다 500자를 넘는 부분을 `…`로 자른다. 그다음 줄 수가 `head_lines + tail_lines`를 넘으면 앞 `head_lines`줄과 뒤 `tail_lines`줄만 남기고 가운데에 `… (N줄 생략) …` 한 줄을 넣는다. 마지막으로 전체가 `runs.max_chars`를 넘으면 앞에서부터 잘라 맞춘다. 셋 중 하나라도 일어나면 `truncated = true`.
 
+## 7a. 과목 확장 (기획 과목확장 @v2, SoT §9, 2026-11-27)
+
+- **CO-23 전환표 추가**(§2.2에 이어 읽는다):
+
+  | 지금 | 행동 | 조건 | AI 역할 | 다음 |
+  |---|---|---|---|---|
+  | `idle`과 `unit`이 나오는 모든 다음 과제(CO-5) | | 새 단위의 `meta.predict`가 참 | `unit` | `unit_predict` |
+  | `unit_predict` | `submit` | | 없음 | `unit_run` (예측은 `state.prediction`) |
+  | `unit_predict` | `hint`, `giveup`, `next` | | | `E_PHASE` (예측은 빈 문장도 받는다) |
+  | `sandbox` | `review` | 실행 기록 있음 | 설명이 있으면 `verdict`, 없으면 `arrive` | 그대로 |
+  | `sandbox` | `review` | 실행 기록 없음 | 없음 | 그대로, `E_NO_RUN` |
+  | `sandbox` | `review` 밖의 행동 | | 없음 | 그대로, `E_PHASE` |
+  | `practice`의 아무 단계 | `topic` | | 없음 | 그대로, `topic` 바꿈 |
+
+  - `unit_predict`는 실행 단계로 치지 않는다. 실행 기록은 `unit_run`에 들어간 뒤부터 모은다.
+  - `prediction`은 새 과제가 제시될 때 null로 돌아간다(CO-3).
+  - 샌드박스는 `idle`이 없다. 처음 열어도 `sandbox` 단계이며 server가 `system`으로 단위를 만들지 않는다(SV-8 예외).
+- **CO-24 단위 형식과 규칙**: `unit_rule`(§4)을 형식별 `unit_rules`로 넓힌다. `unit_rules.cmd`가 없으면 지금 `unit_rule`을 그대로 쓴다(리눅스 과목은 고칠 것 없음). 형식마다 `pattern`, `deny_tokens`, `exists_check`를 따로 둔다.
+  - `sql`: `deny_tokens`에 `DROP`, `TRUNCATE`, `GRANT`를 기본으로 둔다(실습 DB를 되돌리기 전에 망가지지 않게). 대소문자를 가리지 않는다. `exists_check`는 하지 않는다.
+  - `path`: 절대 경로 하나(`^/[ -~]*$`). `exists_check`는 VM에 `test -e`로 묻는다(VM-18).
+  - `script`: 실습 폴더 안의 스크립트를 실행하는 명령. `exists_check`는 그 스크립트 파일이 있는지 묻는다.
+  - unit 응답(IF-14)에 `form`, `variant`와 카탈로그에 없는 단위의 `meta`(stars, usage, files, predict)를 더한다. 이 과목에 허용되지 않은 형식(`unit_rules`에 없는 형식)이면 거부한다.
+- **CO-25 오류 단위**: `variant: "error"`는 같은 형식의 `verified` 카드를 비튼 것이어야 한다. unit 응답에 `from`(비튼 카드 키)을 더하고, `from`이 `verified`가 아니면 거부한다. 판정 기준은 "에러 메시지가 무엇을 말하는지 자기 말로"다. 고친 명령은 요구하지 않고, 고쳐 다시 실행했으면 `good`에 적는다. 고정 규칙에 한 줄로 더한다.
+- **CO-26 카탈로그 우선**: unit 역할 프롬프트의 7번(상태 요약)에 현재 영역의 카탈로그 단위 중 아직 `verified`가 아닌 것을 최대 10개, 중요도 높은 순으로 넣고 "가능하면 이 안에서 고른다"고 지시한다. 카탈로그 밖 단위도 허용한다(IF-31 후보로 남는다). 카탈로그는 바뀌는 자료라서 1~4번 고정 앞부분에 넣지 않는다.
+- **CO-27 오늘 수업**: `topic`이 있으면 unit, goal 역할 7번에 `<topic>`을 넣고 "이 주제 안에서 고른다. 영역 순서를 건너뛰어도 된다"고 지시한다. 이때 CO-11의 "`area`가 `area_current`와 같아야 한다"는 "config 영역 중 하나"로 풀린다. 그 단위로 만든 카드에 `classes`(IF-35)를 더한다.
+- **CO-28 예측과 판정**: `prediction`이 있는 unit 판정은 워밍업처럼 `<prediction>`을 넣되, 판정은 설명만으로 내린다(CO-18b). 예측이 틀린 것은 `look`에서 한 번만 짚을 수 있다.
+- **CO-29 샌드박스 review**: 대상은 마지막 실행 기록 하나다. 단위 키는 그 명령으로 만들고(IF-32 규칙, 형식은 과목의 `unit_rules`에서 처음으로 맞는 것) 카탈로그에서 `meta`를 찾는다. 설명이 있으면 verdict를 내고 카드에 반영한다(ME-5와 같다). 설명이 없으면 arrive만 내고 카드는 `presented`로 만든다(이미 있으면 그대로). 힌트, 이의, 넘어가기는 없다.
+
 ## 8. 테스트 기준
 
 - 전환표의 모든 행과 CO-4, CO-5의 모든 경우에 하나 이상의 테스트. 특히 `hold`로 넘어가기, 정답 공개 뒤 넘어가기, `partial`과 `wrong`에서 `next` 거부, 워밍업 판정이 `warmup_result`에서 보이는지.
 - validate의 거부 사유마다 하나 이상의 테스트(앞뒤 설명, 남는 키, 줄바꿈, 상한, 백틱, 허용 밖 토큰, 파이프로 이은 토큰, deny 토큰, 다른 영역 단위).
 - prompt: 역할 둘을 같은 상태로 조립했을 때 `=== VARIABLE ===` 앞이 바이트 단위로 같은지.
 - select: 점수 공식의 경계(경과일 0, 30, 31, fails 0과 5), `review_pick`이 실패 카드여도 `allowed_keys`에 드는지.
+- 과목 확장: CO-23 표의 모든 행, `unit_rules.cmd`가 없을 때 `unit_rule`로 동작(리눅스 과목 회귀), 형식별 거부(허용 안 된 형식, sql deny, path 패턴), 오류 단위의 `from`이 검증되지 않았을 때 거부, `topic`이 있을 때 다른 영역 단위 허용, 카탈로그가 바뀌어도 `=== VARIABLE ===` 앞이 같음.
 - truncate: 5MB 한 줄 출력.

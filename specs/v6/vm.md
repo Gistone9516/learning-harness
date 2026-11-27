@@ -96,6 +96,13 @@
 3. `lh-shell.sh` 설치와 `.bashrc` 연결.
 4. 네트워크를 호스트 전용으로 바꾸고 `clean` 스냅숏 뜨기.
 
+## 8a. 과목 확장 (SoT §9, 2026-11-27)
+
+- **VM-17 SQL 실행**: DB 과목 VM에는 `sql` 감싸개 명령을 둔다(`provision/`에 스크립트, `sql "SELECT ..."`가 실습 DB에 대해 `mysql -t`로 실행). 셸 명령이라 지금 실행 기록 수집(VM-4)이 그대로 잡는다. `mysql` 대화형 클라이언트 안에서 친 문장은 실행 기록으로 잡히지 않는다. 화면이 sql 단위를 터미널에 넣을 때는 `sql "..."`로 감싸 넣는다.
+- **VM-18 존재 확인 확장**(VM-9): 형식별 물음을 과목 `vm`에 둔다. `exists_cmd`(cmd, 지금 그대로), `exists_path_cmd`(기본 `test -e -- {token}`), `exists_script_cmd`(기본 `test -f -- {token}`).
+- **VM-19 기준 자료 확장**(VM-10): `reference_cmds`를 형식별로 둘 수 있다. sql은 `sql "HELP '{token}'"`처럼 MySQL 도움말, script는 `pydoc3`, path는 `man 5 {basename}`을 먼저 묻고 없으면 건너뛴다. 기준 자료가 없으면 판정은 실행 출력만으로 한다(지금 규칙 그대로).
+- **VM-20 DB 과목 VM**: `lh-lab`을 복제해 따로 둔다(VM-1에 따라 `vmx`와 `host`가 달라야 함). MySQL 서버, 파이썬 3, 작은 예제 DB(`lab` 데이터베이스)와 실습 스크립트 폴더를 넣고 `clean` 스냅숏을 뜬다. 되돌리면 데이터도 처음으로 돌아간다. `learner` 계정은 실습 DB 권한만 갖는다.
+
 ## 9. 테스트 기준
 
 - capture: 녹화된 PTY 바이트 열 픽스처로 일반 명령, 파이프, 실패 종료, 대체 화면, 신호 누락, 명령 문자열의 이스케이프.

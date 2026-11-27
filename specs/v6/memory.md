@@ -111,6 +111,12 @@ format_for_prompt(hits, budget_chars: int = 1600) -> str
 - **ME-25** `recent(n=20)`은 `last` 내림차순 용어 목록이다. 프롬프트 상태 요약(CO-17 7번)에 들어간다.
 - **ME-10 보강**: 카드 `missing`에는 판정의 `look`을 쓴다(`note`가 `good`, `look`으로 나뉜 뒤, IF-13a).
 
+## 5b. 과목 확장 (SoT §9, 2026-11-27)
+
+- **ME-26 카드 필드 추가**: 카드 앞머리에 `form`, `variant`, `classes`(IF-35)를 둔다. 없으면 `cmd`, `normal`, 빈 목록으로 읽는다(지금 카드 그대로 읽힘). 키는 IF-32를 따른다.
+- **ME-27 모드 기록**: 턴 로그에는 `mode`를 남긴다. 샌드박스 턴도 같은 파일에 쌓고 배경 기록(ME-8)도 같다. 일반 커리큘럼의 단위 선택은 샌드박스에서 `verified`가 된 카드도 이미 아는 단위로 본다.
+- **ME-28 디렉터리 기록**: `dirs_seen`은 실행 기록이 들어올 때마다 키트가 갱신해 `_state/dirs_seen.json`에 쓴다. 줄어들지 않는다.
+
 ## 6. 보호
 
 - **ME-21** 하루에 한 번(그날 첫 턴 때) `cards/`와 `turns.jsonl`을 `backup/<yyyy-mm-dd>/`로 복사한다. 날짜는 IF-22a를 따른다. 사본은 최근 7개만 남긴다.
