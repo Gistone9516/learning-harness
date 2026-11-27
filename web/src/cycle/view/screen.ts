@@ -5,12 +5,9 @@ import type { Api } from "../api";
 import { createController } from "../controller";
 import { createDraftStore } from "../draft";
 import { createKeyPad } from "../keypad";
-import { isWide, sheetHeightPx, TAIL_LINES } from "../keyboard";
+import { isWide, SHEET_COLLAPSED_PX, sheetHeightPx, TAIL_LINES } from "../keyboard";
 import { selectionContext, selectionTerm } from "../term-model";
-import { arrivalArrived, challengePresented, nextOpen, swipeStep, tapStep, verdictArrived, type SheetStep } from "../sheet-open";
-
-/** 손잡이를 이만큼 밀어야 단계가 바뀐다 */
-const SWIPE_PX = 30;
+import { arrivalArrived, challengePresented, dragHeight, DRAG_SNAP_PX, DRAG_TAP_PX, nextOpen, sheetOverlays, verdictArrived } from "../sheet-open";
 import { createSocket, wsUrl } from "../socket";
 import { S } from "../strings.ko";
 import type { Store } from "../store";
@@ -63,6 +60,19 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   // WB-4a 시트에 설명을 쓰는 동안 터미널이 숨으므로 출력 끝 몇 줄을 시트 위쪽에 고정해 보여 준다
   const tail = el("pre", { class: "cy-tail" });
   sheet.root.insertBefore(tail, sheet.root.children[1] ?? null);
+  // WB-4d 전체 화면. 휴대폰 브라우저의 주소 표시줄과 아래 바를 걷어 낸다. 지원하지 않는 브라우저에서는 숨긴다
+  const fsBtn = el("button", { class: "cy-fs", type: "button", "aria-label": S.fullscreenOn, hidden: !document.fullscreenEnabled }, "⛶");
+  const syncFs = (): void => {
+    const on = document.fullscreenElement !== null;
+    fsBtn.setAttribute("aria-label", on ? S.fullscreenOff : S.fullscreenOn);
+    fsBtn.classList.toggle("is-on", on);
+  };
+  fsBtn.addEventListener("click", () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => store.pushNote(S.fullscreenFail));
+  });
+  document.addEventListener("fullscreenchange", syncFs);
+  header.root.append(fsBtn);
   const frame = el("div", { class: "cy-frame" }, header.root, body, keyBar.root, sheet.root);
   root.replaceChildren(frame);
 
@@ -106,60 +116,79 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
 
   // 시트 접힘과 펼침(WB-4)
   let open = false;
-  let full = false;
+  // WB-4c 손잡이로 끌어 정한 높이. null이면 WB-4 기본 높이
+  let userPx: number | null = null;
+  let dragging = false;
   let vp: ViewportInfo = { keyboardUp: false, input: null, visibleHeight: window.innerHeight, windowHeight: window.innerHeight };
   let prev: CycleState | null = null;
 
   const layout = (): void => {
     const wide = isWide(window.innerWidth);
     frame.classList.toggle("is-wide", wide);
-    const h = sheetHeightPx({ open, keyboardUp: vp.keyboardUp, windowHeight: vp.windowHeight, visibleHeight: vp.visibleHeight });
+    const base = sheetHeightPx({ open, keyboardUp: vp.keyboardUp, windowHeight: vp.windowHeight, visibleHeight: vp.visibleHeight });
+    // 키보드가 올라와 있으면 끌어 정한 높이 대신 WB-4a를 따른다
+    const h = open && !vp.keyboardUp && userPx !== null ? userPx : base;
     frame.style.setProperty("--sheet-h", wide ? "auto" : `${h}px`);
     sheet.root.classList.toggle("is-open", open || wide);
-    // WB-4c 전체 단계는 시트를 터미널 위에 얹는다. 머리는 가리지 않는다
-    const isFull = full && open && !wide && !vp.keyboardUp;
-    sheet.root.classList.toggle("is-full", isFull);
-    frame.style.setProperty("--hdr-h", `${header.root.offsetHeight}px`);
+    // WB-4c 터미널 자리가 너무 좁아지면 시트를 터미널 위에 얹는다. 머리는 가리지 않는다
+    const over = !wide && !vp.keyboardUp && sheetOverlays(h, availPx());
+    sheet.root.classList.toggle("is-over", over);
     // WB-4a 보조 키는 터미널에 칠 때만 보인다
     keyBar.root.hidden = !(vp.keyboardUp && !wide && vp.input !== "sheet");
     // 터미널은 남은 높이를 쓰므로 레이아웃이 자리를 잡은 뒤 크기를 맞춘다. 시트 입력 중에는 터미널이 숨어 있어 맞추지 않는다
-    // 전체 단계에서는 터미널이 시트 아래에 가려지므로 크기를 그대로 둔다(내렸을 때 줄이 흔들리지 않게)
-    if (isFull) return;
+    // 끄는 동안과 시트를 얹은 동안에는 터미널 크기를 그대로 둔다(줄이 계속 흔들리지 않게). 손을 떼면 한 번 맞춘다
+    if (dragging || over) return;
     if (vp.input !== "sheet") requestAnimationFrame(() => term.fit());
     else tail.textContent = term.tailLines(TAIL_LINES).join("\n");
   };
 
   const setOpen = (ev: Parameters<typeof nextOpen>[1]): void => {
     open = nextOpen(open, ev);
-    if (!open) full = false;
     layout();
   };
-  const setStep = (s: SheetStep): void => {
-    open = s !== "collapsed";
-    full = s === "full";
-    layout();
-  };
-  const step = (): SheetStep => (!open ? "collapsed" : full ? "full" : "open");
-  // 손잡이를 밀어 오르내린다. 밀었으면 뒤따르는 click은 무시한다
-  let swipeY: number | null = null;
-  let swiped = false;
-  sheet.handle.addEventListener("touchstart", (e) => {
-    swipeY = e.touches[0]?.clientY ?? null;
-    swiped = false;
-  }, { passive: true });
-  sheet.handle.addEventListener("touchend", (e) => {
-    const y = e.changedTouches[0]?.clientY;
-    if (swipeY === null || y === undefined || Math.abs(y - swipeY) < SWIPE_PX) return;
-    swiped = true;
-    setStep(swipeStep(step(), y < swipeY ? "up" : "down"));
-  }, { passive: true });
-  sheet.handle.addEventListener("click", () => {
-    if (swiped) {
-      swiped = false;
-      return;
-    }
-    setStep(tapStep(step()));
+  // 머리 아래 전체 높이. 시트는 이 높이까지 끌어 올릴 수 있다
+  const availPx = (): number => frame.clientHeight - header.root.offsetHeight;
+
+  // WB-4c 손잡이를 위아래로 끌어 시트 높이를 바꾼다. 조금만 움직이면 탭으로 보고 열고 닫는다
+  let startY = 0;
+  let startPx = 0;
+  let moved = false;
+  sheet.handle.addEventListener("pointerdown", (e) => {
+    if (isWide(window.innerWidth)) return;
+    sheet.handle.setPointerCapture(e.pointerId);
+    startY = e.clientY;
+    startPx = sheet.root.offsetHeight;
+    moved = false;
+    dragging = true;
   });
+  sheet.handle.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const dy = e.clientY - startY;
+    if (!moved && Math.abs(dy) < DRAG_TAP_PX) return;
+    moved = true;
+    open = true;
+    userPx = dragHeight({ startPx, dy, minPx: SHEET_COLLAPSED_PX, maxPx: availPx() });
+    layout();
+  });
+  const endDrag = (): void => {
+    if (!dragging) return;
+    dragging = false;
+    if (!moved) {
+      open = !open;
+    } else if (userPx !== null && userPx < SHEET_COLLAPSED_PX + DRAG_SNAP_PX) {
+      open = false;
+      userPx = null;
+    }
+    layout();
+  };
+  // 키보드로 누른 click(detail 0)만 받는다. 손가락과 마우스는 위의 pointer 처리가 맡는다
+  sheet.handle.addEventListener("click", (e) => {
+    if (e.detail !== 0) return;
+    open = !open;
+    layout();
+  });
+  sheet.handle.addEventListener("pointerup", endDrag);
+  sheet.handle.addEventListener("pointercancel", endDrag);
   sheet.textarea.addEventListener("focus", () => setOpen("focus_input"));
 
   const renderAll = (): void => {

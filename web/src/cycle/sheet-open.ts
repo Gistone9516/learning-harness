@@ -25,19 +25,21 @@ export function nextOpen(open: boolean, ev: SheetOpenEvent): boolean {
   }
 }
 
-/**
- * WB-4c 손잡이로 고르는 시트 단계. 전체는 시트를 터미널 위에 얹어 판정과 도착지 설명을 넓게 읽게 한다.
- * 누르면 접힘, 펼침, 전체 순으로 돌고, 밀면 한 단계씩 오르내린다.
- */
-export type SheetStep = "collapsed" | "open" | "full";
+/** WB-4c 손잡이를 이만큼 움직이기 전에는 탭(열고 닫기)으로 본다 */
+export const DRAG_TAP_PX = 6;
+/** 끌어 내린 높이가 접힘 높이에서 이만큼 안쪽이면 접는다 */
+export const DRAG_SNAP_PX = 40;
+/** 터미널이 이보다 낮아지면 시트를 터미널 위에 얹는다(그 아래로 fit하면 줄이 깨짐) */
+export const MIN_TERM_PX = 120;
 
-export function tapStep(s: SheetStep): SheetStep {
-  return s === "collapsed" ? "open" : s === "open" ? "full" : "collapsed";
+/** WB-4c 끈 만큼 시트 높이를 바꾼다. 위로 끌면(dy 음수) 커진다 */
+export function dragHeight(i: { startPx: number; dy: number; minPx: number; maxPx: number }): number {
+  return Math.min(i.maxPx, Math.max(i.minPx, Math.round(i.startPx - i.dy)));
 }
 
-export function swipeStep(s: SheetStep, dir: "up" | "down"): SheetStep {
-  if (dir === "up") return s === "collapsed" ? "open" : "full";
-  return s === "full" ? "open" : "collapsed";
+/** WB-4c 터미널 자리가 MIN_TERM_PX보다 좁아지면 시트를 얹는다. availPx는 머리 아래 전체 높이 */
+export function sheetOverlays(heightPx: number, availPx: number): boolean {
+  return heightPx > availPx - MIN_TERM_PX;
 }
 
 /** 새 과제가 제시되었는가. 접힌 시트 안의 입력 칸에는 초점을 줄 수 없으므로 새 과제마다 펼친다 (WB-4) */

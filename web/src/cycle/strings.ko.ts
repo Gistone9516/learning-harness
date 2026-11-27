@@ -91,7 +91,10 @@ export const S = {
   taskInsert: "터미널에 넣기",
   taskExpand: "펼치기",
   taskCollapse: "접기",
-  sheetHandle: "시트 열고 닫기",
+  sheetHandle: "시트 높이 조절",
+  fullscreenOn: "전체 화면",
+  fullscreenOff: "전체 화면 끄기",
+  fullscreenFail: "이 브라우저에서는 전체 화면을 열 수 없어요",
   areaDone: "완료",
 
   // VM 띠(WB-20)

@@ -29,9 +29,13 @@ button { cursor: pointer; }
 :root[data-input="term"] .cy-sheet,
 :root[data-input="sheet"] .cy-dots,
 :root[data-input="sheet"] .cy-body { display: none; }
-/* WB-4c 전체 단계. 시트를 머리 아래부터 바닥까지 터미널 위에 얹는다 */
-.cy-sheet.is-full { position: absolute; left: 0; right: 0; bottom: 0; top: calc(env(safe-area-inset-top) + var(--hdr-h, 0px)); height: auto; z-index: 6; }
-.cy-sheet.is-full .cy-arrival-list { max-height: none; overflow: visible; }
+/* WB-4c 끌어 올린 시트가 터미널 자리를 너무 좁히면 바닥에 붙인 채 터미널 위에 얹는다 */
+.cy-sheet.is-over { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; }
+.cy-sheet.is-over .cy-arrival-list { max-height: none; overflow: visible; }
+.cy-handle { touch-action: none; cursor: ns-resize; }
+/* WB-4d 전체 화면 버튼. 머리 오른쪽 위, 진행률 점 줄에 조용히 둔다 */
+.cy-fs { position: absolute; top: var(--lh-s1); right: var(--lh-s2); width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--lh-r-xs); background: transparent; color: var(--lh-ink-faint); font-size: 18px; line-height: 1; }
+.cy-fs.is-on { color: var(--lh-primary); }
 .cy-tail { display: none; flex: none; margin: 0; padding: var(--lh-s2) var(--lh-s3); border-radius: var(--lh-r-xs); background: var(--lh-code-bg); color: var(--lh-code-ink); font-family: var(--lh-font-mono); font-size: 12px; line-height: 1.4; white-space: pre-wrap; word-break: break-all; }
 :root[data-input="sheet"] .cy-tail:not(:empty) { display: block; }
 :root[data-input="sheet"] .cy-sheet { flex: 1; height: auto; min-height: 0; border-radius: 0; box-shadow: none; }
