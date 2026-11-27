@@ -84,6 +84,9 @@ class Capture:
         self._awaiting = False
         self._warned = False
         self._no_integration_hit = False
+        # VM-5a 첫 프롬프트(A 신호) 전에 실행되는 줄은 셸 시작 스크립트(.profile 등)의 것이다.
+        # 학습자가 친 명령이 아니므로 기록하지 않는다(실제 VM 시험, 2026-11-27).
+        self._prompted = False
 
     def _default_id(self) -> str:
         self._counter += 1
@@ -202,6 +205,10 @@ class Capture:
         if kind in ("E", "C", "A", "D"):
             self._awaiting = False
             self._warned = False
+        if kind == "A":
+            self._prompted = True
+        if not self._prompted and kind in ("E", "C", "D"):
+            return  # VM-5a
         if kind == "E":
             # 앞 명령의 끝 신호가 사라졌다면 종료 코드 없이 닫는다
             self._close_unfinished(runs)

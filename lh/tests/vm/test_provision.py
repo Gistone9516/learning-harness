@@ -74,7 +74,8 @@ def test_VM_4_real_bash_signals_are_parsed_by_capture():
 
     inp = f'source "{SH.as_posix()}"\necho \'a;b\' 한글\nfalse\n\nexit\n'
     r = subprocess.run([BASH, "--norc", "-i"], input=inp.encode("utf-8"), capture_output=True)
-    runs = list(Capture(make_runs()).feed(r.stdout).runs)
+    # 파이프로 돌린 bash는 프롬프트를 stderr로 낸다. 실제 PTY에서는 한 흐름이라 첫 프롬프트 신호를 앞에 둔다(VM-5a).
+    runs = list(Capture(make_runs()).feed(b"\x1b]633;A\x07" + r.stdout).runs)
     assert [(x.cmd, x.output, x.exit) for x in runs[:2]] == [
         ("echo 'a;b' 한글", "a;b 한글", 0),
         ("false", "", 1),

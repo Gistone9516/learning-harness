@@ -118,7 +118,8 @@ def test_VM_3_all_viewers_share_one_session_and_see_same_output():
         c.start()
         await settle()
         assert len(t.ptys) == 1
-        t.ptys[0].push(fx.SIMPLE)
+        # 실제 셸처럼 첫 프롬프트 신호 뒤에 명령이 온다(VM-5a)
+        t.ptys[0].push(b"\x1b]633;A\x07" + fx.SIMPLE)
         await settle()
         await c.send_input("ls\r")
         await c.send_input("pwd\r")

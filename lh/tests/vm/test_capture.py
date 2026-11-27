@@ -12,7 +12,21 @@ def mk(**runs_over: int) -> Capture:
     def clock() -> str:
         return "2026-11-26T12:00:00+09:00"
 
-    return Capture(make_runs(**runs_over), clock=clock)
+    cap = Capture(make_runs(**runs_over), clock=clock)
+    # 실제 셸처럼 첫 프롬프트 신호를 먼저 먹인다. 그 전의 실행은 셸 시작 줄이라 기록하지 않는다(VM-5a).
+    cap.feed(PROMPT)
+    return cap
+
+
+PROMPT = b"\x1b]633;A\x07"
+
+
+def test_VM_5a_lines_before_first_prompt_are_not_recorded():
+    cap = Capture(make_runs())
+    startup = b'\x1b]633;E;[ -d "$HOME/bin" ]\x07\x1b]633;C\x07\x1b]633;D;0\x07'
+    assert cap.feed(startup).runs == ()
+    r = cap.feed(PROMPT + b"\x1b]633;E;ls\x07\x1b]633;C\x07out\r\n\x1b]633;D;0\x07")
+    assert [x.cmd for x in r.runs] == ["ls"]
 
 
 def feed_chunks(cap: Capture, chunks: list[bytes]) -> tuple[str, list[RunRecord], bool]:
