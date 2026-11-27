@@ -52,6 +52,8 @@ button { cursor: pointer; }
 :root[data-input="sheet"] .cy-sheet { flex: 1; height: auto; min-height: 0; border-radius: 0; box-shadow: none; }
 
 .cy-header { flex: none; padding: var(--lh-s2) var(--lh-s4) var(--lh-s3); background: var(--lh-surface); border-bottom: 1px solid var(--lh-line); position: relative; }
+/* WB-38 오른쪽 위의 지도, 전체 화면 버튼(각 32px) 자리를 비워 별과 과제 글이 겹치지 않게 한다 */
+.cy-header { padding-right: calc(var(--lh-s2) * 2 + 64px + var(--lh-s1)); }
 .cy-dots { display: flex; gap: var(--lh-s2); align-items: center; padding-bottom: var(--lh-s2); }
 .cy-dot { width: 12px; height: 12px; padding: 0; border-radius: var(--lh-r-pill); border: 1px solid var(--lh-primary); background: transparent; }
 .cy-dot.is-done { background: var(--lh-primary-soft); border-color: var(--lh-primary-line); }
@@ -60,7 +62,8 @@ button { cursor: pointer; }
 .cy-task-row { display: flex; align-items: flex-start; gap: var(--lh-s2); }
 .cy-task { flex: 1; min-width: 0; text-align: left; padding: 0; border: 0; background: transparent; font-weight: 700; font-size: 16px; }
 .cy-task.is-tappable { font-family: var(--lh-font-mono); color: var(--lh-primary-strong); }
-.cy-task-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+/* WB-38 줄은 띄어쓰기에서 바꾸고, 한 낱말이 칸보다 길 때만 그 안에서 자른다 */
+.cy-task-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
 .cy-task-text.is-open { display: block; -webkit-line-clamp: unset; }
 .cy-expand { flex: none; border: 0; background: transparent; color: var(--lh-ink-faint); padding: 0 var(--lh-s2); }
 
@@ -154,6 +157,8 @@ button { cursor: pointer; }
 .cy-frame.is-wide .cy-keys { display: none; }
 .cy-frame.is-wide .cy-sheet { grid-column: 2; grid-row: 2; height: auto; border-radius: 0; box-shadow: none; border-left: 1px solid var(--lh-line); }
 .cy-frame.is-wide .cy-handle { display: none; }
+/* WB-25 PC 패널은 손잡이가 없어 첫 글이 위 경계에 붙었다. 휴대폰 시트의 손잡이 높이만큼 위를 비운다 */
+.cy-frame.is-wide .cy-sheet { padding-top: var(--lh-s4); }
 
 /* WB-28 과목 선택. 과목마다 두 모드로 가는 길을 함께 둔다 */
 .cy-card-name { margin-bottom: var(--lh-s3); }

@@ -17,12 +17,12 @@ export const S = {
 
   // 시트 맨 위 한 줄
   preparing: "준비 중",
-  predictPrompt: "실행하기 전에 결과를 예측",
+  predictPrompt: "실행하기 전에 어떤 결과가 나올지 적어 보기",
   comparePrompt: "이제 실행해서 비교",
   trackDone: "트랙 완료",
 
   // 입력 칸 제목
-  titlePredict: "예측",
+  titlePredict: "내 예측",
   titleCompare: "비교",
   titleExplain: "내 설명",
   titleReexplain: "다시 설명",
