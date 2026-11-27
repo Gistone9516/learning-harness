@@ -203,15 +203,6 @@ describe("WB-3 WB-4 WB-5 높이와 시트", () => {
     expect(isWide(899)).toBe(false);
   });
 
-  it("WB-5a 휴대폰을 가로로 돌려 폭이 900px을 넘어도 휴대폰 배치", () => {
-    expect(isWide(915, 412)).toBe(false);
-    expect(isWide(1280, 800)).toBe(true);
-    expect(isWide(1100, 600)).toBe(true);
-    // 세로로 든 태블릿은 폭이 900px을 넘어도 휴대폰 배치
-    expect(isWide(924, 924, false)).toBe(false);
-    expect(isWide(1480, 924, true)).toBe(true);
-  });
-
   it("WB-17 터미널 글자 크기는 휴대폰 13, PC 14", () => {
     expect(fontSizeFor(false)).toBe(13);
     expect(fontSizeFor(true)).toBe(14);

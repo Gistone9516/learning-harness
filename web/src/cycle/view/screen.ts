@@ -5,7 +5,7 @@ import type { Api } from "../api";
 import { createController } from "../controller";
 import { createDraftStore } from "../draft";
 import { createKeyPad } from "../keypad";
-import { isWideNow, SHEET_COLLAPSED_PX, sheetHeightPx, TAIL_LINES } from "../keyboard";
+import { isWide, SHEET_COLLAPSED_PX, sheetHeightPx, TAIL_LINES } from "../keyboard";
 import { selectionContext, selectionTerm } from "../term-model";
 import { arrivalArrived, challengePresented, dragHeight, DRAG_SNAP_PX, DRAG_TAP_PX, nextOpen, SHEET_TOP_GAP_PX, sheetOverlays, verdictArrived } from "../sheet-open";
 import { createSocket, wsUrl } from "../socket";
@@ -120,7 +120,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   // WB-40 휴대폰은 시트 본문을 가로로 밀어 칸을 바꾼다. 손잡이와 터미널에는 걸지 않는다
   let swipe: { id: number; x: number; y: number; locked: boolean } | null = null;
   sheet.root.addEventListener("pointerdown", (e) => {
-    if (isWideNow() || !e.isPrimary || e.button > 0) return;
+    if (isWide(window.innerWidth) || !e.isPrimary || e.button > 0) return;
     if ((e.target as Element).closest(SWIPE_BLOCK_SELECTOR)) return;
     if ((window.getSelection()?.toString() ?? "") !== "") return;
     swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, locked: false };
@@ -149,7 +149,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   const frame = el("div", { class: "cy-frame" }, header.root, body, keyBar.root, sheet.root);
   root.replaceChildren(frame);
 
-  const term = mountTerminal(termHost, { fontSize: fontSizeFor(isWideNow()) });
+  const term = mountTerminal(termHost, { fontSize: fontSizeFor(isWide(window.innerWidth)) });
   // WB-17a 다시 붙은 직후 다시 보낸 출력에 대한 자동 응답은 셸로 보내지 않는다
   let resetAt: number | null = null;
   term.onData((d) => {
@@ -219,7 +219,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   };
 
   const layout = (): void => {
-    const wide = isWideNow();
+    const wide = isWide(window.innerWidth);
     frame.classList.toggle("is-wide", wide);
     const base = sheetHeightPx({ open, keyboardUp: vp.keyboardUp, windowHeight: vp.windowHeight, visibleHeight: vp.visibleHeight });
     // 키보드가 올라와 있으면 끌어 정한 높이 대신 WB-4a를 따른다
@@ -258,7 +258,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   let startPx = 0;
   let moved = false;
   sheet.handle.addEventListener("pointerdown", (e) => {
-    if (isWideNow()) return;
+    if (isWide(window.innerWidth)) return;
     sheet.handle.setPointerCapture(e.pointerId);
     startY = e.clientY;
     startPx = sheet.root.offsetHeight;

@@ -2,7 +2,7 @@
 // visualViewport 높이를 --vvh로, 키보드가 올라오면 :root에 data-keyboard="up"을 단다.
 // 키보드 판정 규칙은 keyboard.ts에 있고 여기서는 이벤트를 걸어 값을 적용할 뿐이다.
 
-import { inputMode, isKeyboardUp, isWideNow, nextBaseline, type InputTarget } from "../keyboard";
+import { inputMode, isKeyboardUp, isWide, nextBaseline, type InputTarget } from "../keyboard";
 
 export interface ViewportInfo {
   keyboardUp: boolean;
@@ -34,7 +34,7 @@ export function bindViewport(root: HTMLElement, onChange: (v: ViewportInfo) => v
     root.style.setProperty("--vv-top", `${vv ? vv.offsetTop : 0}px`);
     if (keyboardUp) docEl.dataset.keyboard = "up";
     else delete docEl.dataset.keyboard;
-    const input = inputMode({ keyboardUp, wide: isWideNow(), target });
+    const input = inputMode({ keyboardUp, wide: isWide(window.innerWidth), target });
     if (input) docEl.dataset.input = input;
     else delete docEl.dataset.input;
     const key = `${keyboardUp}:${input}:${visibleHeight}:${windowHeight}`;
