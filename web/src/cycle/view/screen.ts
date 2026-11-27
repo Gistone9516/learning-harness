@@ -29,6 +29,7 @@ import { createSheet } from "./sheet";
 import { bindViewport, type ViewportInfo } from "./viewport";
 import { parseSqlTable, previewTable } from "../sql-table-model";
 import { tableEl } from "./sql-table";
+import { dropReplayReport } from "../term-report";
 
 export interface ScreenDeps {
   subject: string;
@@ -149,7 +150,12 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   root.replaceChildren(frame);
 
   const term = mountTerminal(termHost, { fontSize: fontSizeFor(isWide(window.innerWidth)) });
-  term.onData((d) => socket.send({ t: "in", d: pad.filter(d) }));
+  // WB-17a 다시 붙은 직후 다시 보낸 출력에 대한 자동 응답은 셸로 보내지 않는다
+  let resetAt: number | null = null;
+  term.onData((d) => {
+    if (dropReplayReport(d, Date.now(), resetAt)) return;
+    socket.send({ t: "in", d: pad.filter(d) });
+  });
   term.onResize((cols, rows) => socket.send({ t: "resize", cols, rows }));
   term.onSelectionChange(() => {
     const has = selectionTerm(term.getSelection()) !== null;
@@ -172,6 +178,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
         store.beginConnection();
         // 서버가 최근 출력을 다시 보내므로 비우고 받는다(SV-7). 연결 전 resize는 버려졌으니 크기를 다시 알린다.
         term.reset();
+        resetAt = Date.now();
         term.fit();
       },
       onDown: () => store.pushNote(S.socketDown),

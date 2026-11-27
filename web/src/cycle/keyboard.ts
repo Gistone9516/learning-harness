@@ -8,6 +8,17 @@ export function isKeyboardUp(i: { focused: boolean; viewportHeight: number; wind
   return i.focused && i.viewportHeight < i.windowHeight * KEYBOARD_RATIO;
 }
 
+/**
+ * WB-3a 키보드 판정의 기준 높이. 어떤 휴대폰 브라우저는 키보드가 올라오면 innerHeight까지 함께 줄여서
+ * 지금 innerHeight와 비교하면 키보드를 끝내 알아채지 못했다(2026-11-27, 입력 모드가 안 켜져 화면이 깨짐).
+ * 그래서 입력 칸에 초점이 없을 때의 높이를 기준으로 삼는다. 초점이 있는 동안은 기준을 줄이지 않고,
+ * 가로 폭이 바뀌면(화면 돌림) 지금 높이로 새로 잡는다.
+ */
+export function nextBaseline(i: { prev: number; prevWidth: number; innerHeight: number; width: number; focused: boolean }): number {
+  if (i.width !== i.prevWidth || !i.focused) return i.innerHeight;
+  return Math.max(i.prev, i.innerHeight);
+}
+
 export type InputTarget = "term" | "sheet" | null;
 
 /** WB-4a 초점이 간 칸이 터미널인지 시트인지. 키보드가 없으면 입력 모드가 아니다 */
