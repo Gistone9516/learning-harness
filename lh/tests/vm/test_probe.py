@@ -183,3 +183,120 @@ def test_VM_11_time_limit_returns_none():
 
     p = Prober(Slow(), VM_CFG, lambda: VmState.READY, None, timeout_s=0.05)
     assert run(p.reference("ls")) is None
+
+
+# ---------------------------------------------------------------- VM-18 형식별 존재 확인
+
+
+def test_VM_18_defaults_for_path_and_script_apply_without_config():
+    p, t = prober(lambda c, u, s: (0, ""))
+    assert run(p.exists("path", "/etc/hosts")) is True
+    assert run(p.exists("script", "lab/a.py")) is True
+    assert [c[0] for c in t.calls] == ["test -e -- /etc/hosts", "test -f -- lab/a.py"]
+    assert all(c[1] == "probe" for c in t.calls)
+
+
+def test_VM_18_config_overrides_path_and_script_commands():
+    cfg = {**VM_CFG, "exists_path_cmd": "p? {token}", "exists_script_cmd": "s? {token}"}
+    t = FakeTransport(lambda c, u, s: (1, ""))
+    p = Prober(t, cfg, lambda: VmState.READY)
+    assert run(p.exists("path", "/x")) is False
+    assert run(p.exists("script", "y.py")) is False
+    assert [c[0] for c in t.calls] == ["p? /x", "s? y.py"]
+
+
+def test_VM_18_cmd_uses_exists_cmd_and_unit_exists_is_alias():
+    p, t = prober(lambda c, u, s: (0, ""))
+    assert run(p.exists("cmd", "ls")) is True
+    assert run(p.unit_exists("ls")) is True
+    assert [c[0] for c in t.calls] == ["check -- ls", "check -- ls"]
+
+
+def test_VM_18_sql_is_skipped_without_calling_vm():
+    p, t = prober(lambda c, u, s: (0, ""))
+    assert run(p.exists("sql", "SELECT 1")) is None
+    assert t.calls == []
+
+
+def test_VM_18_path_token_format_and_dash_start_rejected():
+    p, t = prober(lambda c, u, s: (0, ""))
+    for bad in ("a;b", "$(x)", "a b", "-rf", "a`b`", ""):
+        assert run(p.exists("path", bad)) is False, bad
+    assert run(p.exists("path", "~/lab/a.txt")) is True
+    assert len(t.calls) == 1
+
+
+def test_VM_18_not_ready_or_failure_is_none_for_path():
+    p, t = prober(lambda c, u, s: (0, ""), state=VmState.DISCONNECTED)
+    assert run(p.exists("path", "/etc")) is None and t.calls == []
+
+
+def test_VM_18_unknown_form_is_none():
+    p, t = prober(lambda c, u, s: (0, ""))
+    assert run(p.exists("weird", "x")) is None and t.calls == []
+
+
+# ---------------------------------------------------------------- VM-19 형식별 기준 자료
+
+
+def test_VM_19_old_list_shape_is_cmd_only_and_other_forms_use_defaults():
+    p, t = prober(lambda c, u, s: (0, "doc"))
+    assert run(p.reference("ls")) == "doc"
+    assert [c[0] for c in t.calls] == ["ref ls"]
+    assert run(p.reference("SELECT", "sql")) == "doc"
+    assert t.calls[-1][0] == "sql \"HELP 'SELECT'\""
+
+
+def test_VM_19_default_script_and_path_commands():
+    p, t = prober(lambda c, u, s: (0, "doc"))
+    assert run(p.reference("python3 lab/report.py arg", "script")) == "doc"
+    assert t.calls[-1][0] == "pydoc3 lab/report.py"
+    assert run(p.reference("/etc/ssh/sshd_config", "path")) == "doc"
+    assert t.calls[-1][0] == "man 5 sshd_config"
+
+
+def test_VM_19_dict_shape_per_form_overrides_defaults():
+    cfg = {**VM_CFG, "reference_cmds": {"cmd": ["c {token}"], "sql": ["q {token}"], "path": ["m {basename}"]}}
+    t = FakeTransport(lambda c, u, s: (0, "x"))
+    p = Prober(t, cfg, lambda: VmState.READY)
+    run(p.reference("ls"))
+    run(p.reference("SELECT", "sql"))
+    run(p.reference("/a/b/c.conf", "path"))
+    run(p.reference("run.py", "script"))
+    assert [c[0] for c in t.calls] == ["c ls", "q SELECT", "m c.conf", "pydoc3 run.py"]
+
+
+def test_VM_19_dict_without_cmd_means_no_cmd_reference_and_empty_list_disables_form():
+    cfg = {**VM_CFG, "reference_cmds": {"sql": []}}
+    t = FakeTransport(lambda c, u, s: (0, "x"))
+    p = Prober(t, cfg, lambda: VmState.READY)
+    assert run(p.reference("ls")) is None
+    assert run(p.reference("SELECT", "sql")) is None
+    assert t.calls == []
+
+
+def test_VM_19_missing_reference_is_silent_none_per_form():
+    p, _ = prober(lambda c, u, s: (1, ""))
+    for form, unit in (("sql", "SELECT"), ("script", "a.py"), ("path", "/etc/x")):
+        assert run(p.reference(unit, form)) is None
+
+
+def test_VM_19_path_form_rejects_bad_token_without_calling_vm():
+    p, t = prober(lambda c, u, s: (0, "x"))
+    assert run(p.reference("/etc/$(x)", "path")) is None
+    assert t.calls == []
+
+
+def test_VM_19_cache_does_not_mix_forms(tmp_path: Path):
+    refs = tmp_path / "refs"
+    p, _ = prober(lambda c, u, s: (0, "from " + c.split()[0]), refs=refs)
+    assert run(p.reference("ls", "script")) == "from pydoc3"
+    assert run(p.reference("ls", "path")) == "from man"
+    assert run(p.reference("ls")) == "from ref"
+    assert len(list(refs.glob("*.txt"))) == 3
+
+
+def test_VM_19_combo_uses_form_for_every_unit():
+    p, t = prober(lambda c, u, s: (0, "doc"))
+    run(p.reference_for_uses(["SELECT", "INSERT"], "sql"))
+    assert [c[0] for c in t.calls] == ["sql \"HELP 'SELECT'\"", "sql \"HELP 'INSERT'\""]

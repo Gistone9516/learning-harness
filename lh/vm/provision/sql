@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# 실습 DB에 SQL 한 문장을 실행하는 감싸개 (VM-17).
+# 사용: sql "SELECT * FROM students"
+# learner 전용 DB 계정의 접속 정보는 클라이언트 설정 파일에 있고, 종료 코드는 mysql의 것을 그대로 돌려준다.
+
+CNF="${LH_SQL_CNF:-$HOME/.lh-sql.cnf}"
+DB="${LH_SQL_DB:-lab}"
+
+if [ "$#" -eq 0 ]; then
+    echo "사용법: sql \"SELECT ...\"" >&2
+    exit 2
+fi
+if [ ! -r "$CNF" ]; then
+    echo "접속 설정 파일이 없음: $CNF" >&2
+    exit 2
+fi
+
+exec mysql --defaults-extra-file="$CNF" -t "$DB" -e "$*"
