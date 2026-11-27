@@ -13,7 +13,9 @@ export type Phase =
   | "combo_explain"
   | "why_answer"
   | "final_run"
-  | "track_done";
+  | "track_done"
+  | "unit_predict"
+  | "sandbox";
 
 /** IF-5 */
 export type Verdict = "correct" | "partial" | "wrong" | "hold";
@@ -22,7 +24,12 @@ export type CardStatus = "presented" | "explained" | "partial" | "verified" | "f
 /** IF-7 */
 export type CardKind = "unit" | "combo";
 /** IF-8 학습자가 보낼 수 있는 행동 */
-export type Action = "submit" | "hint" | "dispute" | "next" | "reveal_confirm" | "giveup" | "reset_vm";
+export type Action = "submit" | "hint" | "dispute" | "next" | "reveal_confirm" | "giveup" | "reset_vm" | "topic" | "review";
+/** IF-28 화면 모드 */
+export type Mode = "practice" | "sandbox";
+/** IF-29 단위 형식과 변형 */
+export type UnitForm = "cmd" | "sql" | "path" | "script";
+export type UnitVariant = "normal" | "error";
 /** IF-9 */
 export type VmState = "connecting" | "ready" | "disconnected" | "resetting" | "reset_failed" | "absent";
 /** IF-10 */
@@ -38,6 +45,21 @@ export interface RunRecord {
   ts: string;
 }
 
+/** IF-30 관련 기본 파일과 한 줄 해설 */
+export interface FileNote {
+  path: string;
+  about: string;
+}
+
+/** IF-30 단위 정보 */
+export interface UnitMeta {
+  stars: 1 | 2 | 3;
+  usage: string;
+  files: FileNote[];
+  predict: boolean;
+  source: "catalog" | "ai";
+}
+
 /** IF-12 지금 학습자 앞에 놓인 과제 */
 export interface Challenge {
   kind: "warmup" | "unit" | "combo" | "why" | "final";
@@ -45,6 +67,16 @@ export interface Challenge {
   card_key: string | null;
   area: string;
   uses: string[];
+  /** IF-29, IF-30. 옛 상태에는 없을 수 있어 화면은 없으면 cmd, normal, null로 본다 */
+  form?: UnitForm;
+  variant?: UnitVariant;
+  meta?: UnitMeta | null;
+}
+
+/** IF-35 오늘 수업 */
+export interface Topic {
+  text: string;
+  date: string;
 }
 
 /** IF-13a 판정을 좋았던 점, 더 볼 곳, 누를 수 있는 용어로 나눈 모양 */
@@ -68,6 +100,9 @@ export interface Arrival {
   sections: { title: string; body: string }[];
   /** summary와 body에 글자 그대로 나오는 누를 수 있는 용어 */
   terms: string[];
+  /** IF-33 고정 칸. 키트가 단위 정보에서 채운다 */
+  usage?: string | null;
+  files?: FileNote[];
 }
 
 export interface AreaProgress {
@@ -98,6 +133,10 @@ export interface CycleState {
   busy: boolean;
   fallback: string | null;
   vm: VmState;
+  /** SoT 9절. 옛 서버 응답에는 없을 수 있다 */
+  mode?: Mode;
+  topic?: Topic | null;
+  dirs_seen?: string[];
 }
 
 /** IF-23 오류 코드 */
@@ -116,11 +155,15 @@ export type ErrorCode =
 export interface SubjectItem {
   id: string;
   label: string;
+  /** IF-27 화면 경로. 없으면 id를 쓴다 */
+  path?: string;
+  /** IF-37 디렉터리 지도 */
+  dir_map?: { path: string; label: string }[];
 }
 
 /** server.md 4절 WebSocket 메시지. 화면에서 보내는 것 */
 export type ClientMessage =
-  | { t: "auth"; token: string }
+  | { t: "auth"; token: string; mode?: Mode }
   | { t: "in"; d: string }
   | { t: "resize"; cols: number; rows: number };
 

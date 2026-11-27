@@ -49,6 +49,8 @@ def test_IF_13c_arrival_roundtrip_in_state_and_record():
         "summary": "sum",
         "sections": [{"title": "t1", "body": "b1"}, {"title": "t2", "body": "b2"}],
         "terms": ["sum"],
+        "usage": None,
+        "files": [],
     }
     assert CycleState.from_dict(d) == st
     # 옛 상태 파일에는 arrival이 없다

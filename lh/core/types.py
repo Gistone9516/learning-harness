@@ -27,6 +27,9 @@ class Phase(str, Enum):
     WHY_ANSWER = "why_answer"
     FINAL_RUN = "final_run"
     TRACK_DONE = "track_done"
+    # SoT 9절. 단위 예측(IF-34)과 샌드박스(IF-36)
+    UNIT_PREDICT = "unit_predict"
+    SANDBOX = "sandbox"
 
 
 class Verdict(str, Enum):
@@ -58,6 +61,16 @@ class Action(str, Enum):
     GIVEUP = "giveup"
     REVEAL_CONFIRM = "reveal_confirm"
     RESET_VM = "reset_vm"
+    # SoT 9절. 오늘 수업(IF-35)과 샌드박스 보기(IF-36)
+    TOPIC = "topic"
+    REVIEW = "review"
+
+
+class Mode(str, Enum):
+    """IF-28 화면 모드. 모드마다 CycleState를 따로 저장한다."""
+
+    PRACTICE = "practice"
+    SANDBOX = "sandbox"
 
 
 class VmState(str, Enum):
@@ -95,6 +108,13 @@ HINT_REVEALED = 3
 
 CHALLENGE_KINDS = ("warmup", "unit", "combo", "why", "final")
 
+# IF-29 단위 형식과 변형. 기본값은 지금 리눅스 과목의 모양(cmd, normal)이다.
+UNIT_FORMS = ("cmd", "sql", "path", "script")
+UNIT_VARIANTS = ("normal", "error")
+FORM_DEFAULT = "cmd"
+VARIANT_DEFAULT = "normal"
+META_SOURCES = ("catalog", "ai")
+
 # 단계 묶음 (core.md 2.1)
 RUN_PHASES = frozenset({Phase.WARMUP_RUN, Phase.UNIT_RUN, Phase.COMBO_RUN})
 JUDGED_PHASES = frozenset(
@@ -120,6 +140,16 @@ def normalize_unit(unit: str) -> str:
 
 def unit_key(unit: str) -> str:
     return normalize_unit(unit)
+
+
+def form_unit_key(unit: str, form: str = FORM_DEFAULT, variant: str = VARIANT_DEFAULT) -> str:
+    """IF-32 형식과 변형을 담은 카드 키. cmd이고 normal이면 지금 키 그대로다."""
+    key = normalize_unit(unit)
+    if form != FORM_DEFAULT:
+        key = f"{form}:{key}"
+    if variant != VARIANT_DEFAULT:
+        key = f"err:{key}"
+    return key
 
 
 def combo_key(uses: "list[str] | tuple[str, ...]") -> str:
@@ -172,6 +202,57 @@ class RunRecord:
 
 
 @dataclass(frozen=True)
+class FileNote:
+    """IF-30 관련 기본 파일이나 디렉터리와 그 한 줄 해설."""
+
+    path: str
+    about: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"path": self.path, "about": self.about}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "FileNote":
+        return cls(path=d["path"], about=d["about"])
+
+
+@dataclass(frozen=True)
+class UnitMeta:
+    """IF-30 단위 정보. 카탈로그나 AI가 채운다."""
+
+    stars: int
+    usage: str
+    files: tuple[FileNote, ...] = ()
+    predict: bool = False
+    source: str = "catalog"
+
+    def __post_init__(self) -> None:
+        if self.stars not in (1, 2, 3):
+            raise ValueError(f"bad stars: {self.stars}")
+        if self.source not in META_SOURCES:
+            raise ValueError(f"bad meta source: {self.source}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "stars": self.stars,
+            "usage": self.usage,
+            "files": [f.to_dict() for f in self.files],
+            "predict": self.predict,
+            "source": self.source,
+        }
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "UnitMeta":
+        return cls(
+            stars=int(d["stars"]),
+            usage=d["usage"],
+            files=tuple(FileNote.from_dict(f) for f in d.get("files") or ()),
+            predict=bool(d.get("predict", False)),
+            source=d.get("source", "catalog"),
+        )
+
+
+@dataclass(frozen=True)
 class Challenge:
     kind: str
     text: str
@@ -179,10 +260,18 @@ class Challenge:
     area: str
     # 조합과 why 과제가 담는 조합의 단위 키. 그 밖에는 빈 튜플이다.
     uses: tuple[str, ...] = ()
+    # IF-29 단위 형식과 변형, IF-30 단위 정보. 옛 기록에는 없고 기본값으로 읽는다.
+    form: str = FORM_DEFAULT
+    variant: str = VARIANT_DEFAULT
+    meta: Optional[UnitMeta] = None
 
     def __post_init__(self) -> None:
         if self.kind not in CHALLENGE_KINDS:
             raise ValueError(f"bad challenge kind: {self.kind}")
+        if self.form not in UNIT_FORMS:
+            raise ValueError(f"bad unit form: {self.form}")
+        if self.variant not in UNIT_VARIANTS:
+            raise ValueError(f"bad unit variant: {self.variant}")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -191,6 +280,9 @@ class Challenge:
             "card_key": self.card_key,
             "area": self.area,
             "uses": list(self.uses),
+            "form": self.form,
+            "variant": self.variant,
+            "meta": self.meta.to_dict() if self.meta else None,
         }
 
     @classmethod
@@ -201,7 +293,40 @@ class Challenge:
             card_key=d.get("card_key"),
             area=d["area"],
             uses=tuple(d.get("uses", [])),
+            form=d.get("form") or FORM_DEFAULT,
+            variant=d.get("variant") or VARIANT_DEFAULT,
+            meta=UnitMeta.from_dict(d["meta"]) if d.get("meta") else None,
         )
+
+
+@dataclass(frozen=True)
+class Topic:
+    """IF-35 오늘 수업. date는 과목 timezone 기준 YYYY-MM-DD다."""
+
+    text: str
+    date: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"text": self.text, "date": self.date}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Topic":
+        return cls(text=d["text"], date=d["date"])
+
+
+@dataclass(frozen=True)
+class ClassMark:
+    """IF-35 카드에 붙는 수업 날짜와 주제."""
+
+    date: str
+    topic: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"date": self.date, "topic": self.topic}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "ClassMark":
+        return cls(date=d["date"], topic=d["topic"])
 
 
 @dataclass(frozen=True)
@@ -250,12 +375,17 @@ class Arrival:
     summary: str
     sections: tuple[ArrivalSection, ...] = ()
     terms: tuple[str, ...] = ()
+    # IF-33 고정 칸. AI가 아니라 키트가 단위 정보(meta)에서 채운다.
+    usage: Optional[str] = None
+    files: tuple[FileNote, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "summary": self.summary,
             "sections": [s.to_dict() for s in self.sections],
             "terms": list(self.terms),
+            "usage": self.usage,
+            "files": [f.to_dict() for f in self.files],
         }
 
     @classmethod
@@ -264,6 +394,8 @@ class Arrival:
             summary=d["summary"],
             sections=tuple(ArrivalSection(s["title"], s["body"]) for s in d.get("sections", [])),
             terms=tuple(d.get("terms") or ()),
+            usage=d.get("usage"),
+            files=tuple(FileNote.from_dict(f) for f in d.get("files") or ()),
         )
 
 
@@ -340,6 +472,10 @@ class CycleState:
     hint_terms: tuple[str, ...] = ()
     # IF-13c 이번 과제의 도착지 설명. 새 과제가 제시되면 null (CO-3)
     arrival: Optional[Arrival] = None
+    # SoT 9절. 모드(IF-28), 오늘 수업(IF-35), 지도에서 열어 본 경로(IF-37)
+    mode: Mode = Mode.PRACTICE
+    topic: Optional[Topic] = None
+    dirs_seen: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -363,6 +499,9 @@ class CycleState:
             "busy": self.busy,
             "fallback": self.fallback,
             "vm": self.vm.value,
+            "mode": self.mode.value,
+            "topic": self.topic.to_dict() if self.topic else None,
+            "dirs_seen": list(self.dirs_seen),
         }
 
     @classmethod
@@ -394,6 +533,9 @@ class CycleState:
             busy=False,
             fallback=d.get("fallback"),
             vm=VmState(d.get("vm", VmState.ABSENT.value)),
+            mode=Mode(d.get("mode") or Mode.PRACTICE.value),
+            topic=Topic.from_dict(d["topic"]) if d.get("topic") else None,
+            dirs_seen=tuple(d.get("dirs_seen") or ()),
         )
 
 
@@ -421,6 +563,8 @@ class TurnRecord:
     hint_terms: tuple[str, ...] = ()
     # 이 턴이 끝났을 때의 도착지 설명. 옛 기록에는 없다 (ME-3a가 되살릴 때 쓴다).
     arrival: Optional[Arrival] = None
+    # IF-28 이 턴이 난 모드. 옛 기록은 practice다.
+    mode: Mode = Mode.PRACTICE
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -444,6 +588,7 @@ class TurnRecord:
             "arrival": self.arrival.to_dict() if self.arrival else None,
             "check": self.check.to_dict() if self.check else None,
             "ai": [a.to_dict() for a in self.ai],
+            "mode": self.mode.value,
         }
 
     @classmethod
@@ -473,6 +618,7 @@ class TurnRecord:
             arrival=Arrival.from_dict(d["arrival"]) if d.get("arrival") else None,
             check=CheckResult.from_dict(ck) if ck else None,
             ai=tuple(AiMeta.from_dict(a) for a in d.get("ai", [])),
+            mode=Mode(d.get("mode") or Mode.PRACTICE.value),
         )
 
 
@@ -489,6 +635,10 @@ class Card:
     neighbors: tuple[str, ...]
     gist: Optional[str]
     missing: tuple[str, ...]
+    # ME-26 형식, 변형, 수업 표시. 옛 카드는 cmd, normal, 빈 목록이다.
+    form: str = FORM_DEFAULT
+    variant: str = VARIANT_DEFAULT
+    classes: tuple[ClassMark, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -503,6 +653,9 @@ class Card:
             "neighbors": list(self.neighbors),
             "gist": self.gist,
             "missing": list(self.missing),
+            "form": self.form,
+            "variant": self.variant,
+            "classes": [c.to_dict() for c in self.classes],
         }
 
     @classmethod
@@ -519,6 +672,9 @@ class Card:
             neighbors=tuple(d.get("neighbors", [])),
             gist=d.get("gist"),
             missing=tuple(d.get("missing", [])),
+            form=d.get("form") or FORM_DEFAULT,
+            variant=d.get("variant") or VARIANT_DEFAULT,
+            classes=tuple(ClassMark.from_dict(c) for c in d.get("classes") or ()),
         )
 
 
@@ -594,6 +750,33 @@ class UnitRule:
 
 
 @dataclass(frozen=True)
+class CatalogEntry:
+    """IF-31 단위 카탈로그 한 줄. config/catalog.json에서 읽으며 config_hash에 넣지 않는다."""
+
+    unit: str
+    form: str
+    area: str
+    stars: int
+    usage: str
+    files: tuple[FileNote, ...] = ()
+    predict: bool = False
+
+    def key(self) -> str:
+        return form_unit_key(self.unit, self.form)
+
+    def meta(self) -> UnitMeta:
+        return UnitMeta(stars=self.stars, usage=self.usage, files=self.files, predict=self.predict, source="catalog")
+
+
+@dataclass(frozen=True)
+class DirNode:
+    """IF-37 디렉터리 지도의 경로 하나."""
+
+    path: str
+    label: str
+
+
+@dataclass(frozen=True)
 class SubjectConfig:
     units_per_combo: int
     combos_per_area: int
@@ -615,6 +798,24 @@ class SubjectConfig:
     config_hash: str
     # 병합이 끝난 원본 전체. 해시와 직렬화의 기준이다.
     raw: Mapping[str, Any] = field(default_factory=dict, compare=False)
+    # SoT 9절. 과목 경로(IF-27), 형식별 단위 규칙(CO-24), 디렉터리 지도(IF-37)
+    path: str = ""
+    unit_rules: Mapping[str, UnitRule] = field(default_factory=dict, compare=False)
+    dir_map: tuple[DirNode, ...] = ()
+    # IF-31 카탈로그. subject.json이 아니라 catalog.json에서 오며 해시에 넣지 않는다.
+    catalog: tuple[CatalogEntry, ...] = field(default=(), compare=False)
+
+    def rule_for(self, form: str) -> Optional[UnitRule]:
+        """CO-24 형식의 단위 규칙. cmd는 unit_rules에 없으면 unit_rule이다. 허용되지 않은 형식이면 None."""
+        if form in self.unit_rules:
+            return self.unit_rules[form]
+        return self.unit_rule if form == FORM_DEFAULT else None
+
+    def catalog_entry(self, key: str) -> Optional[CatalogEntry]:
+        for e in self.catalog:
+            if e.key() == key:
+                return e
+        return None
 
     def area_ids(self) -> tuple[str, ...]:
         return tuple(a.id for a in self.areas)

@@ -29,6 +29,7 @@ def test_IF_4_to_IF_7_enum_values_exact():
     assert [p.value for p in Phase] == [
         "idle", "warmup_predict", "warmup_run", "warmup_result", "unit_run", "unit_explain",
         "combo_run", "combo_explain", "why_answer", "final_run", "track_done",
+        "unit_predict", "sandbox",
     ]
     assert [v.value for v in Verdict] == ["correct", "partial", "wrong", "hold"]
     assert [s.value for s in CardStatus] == [
@@ -43,7 +44,7 @@ def test_IF_13_cycle_state_roundtrip_and_field_names():
     assert list(d) == [
         "schema", "subject", "config_hash", "seq", "phase", "challenge", "prediction", "last_verdict",
         "arrival", "notice", "hint_rung", "hint_text", "hint_terms", "disputed", "runs", "areas", "area_current", "busy",
-        "fallback", "vm",
+        "fallback", "vm", "mode", "topic", "dirs_seen",
     ]
     assert CycleState.from_dict(json.loads(json.dumps(d))) == st
 
@@ -78,7 +79,7 @@ def test_IF_16_card_roundtrip():
     assert Card.from_dict(json.loads(json.dumps(c.to_dict()))) == c
     assert list(c.to_dict()) == [
         "key", "kind", "area", "status", "first_seen", "last_seen", "last_verified",
-        "fails", "neighbors", "gist", "missing",
+        "fails", "neighbors", "gist", "missing", "form", "variant", "classes",
     ]
 
 
