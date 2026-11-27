@@ -48,4 +48,20 @@ export function sheetHeightPx(i: { open: boolean; keyboardUp: boolean; windowHei
 
 /** WB-5, 가로 900px 이상이면 시트가 오른쪽 패널이 된다 */
 export const PC_MIN_WIDTH = 900;
-export const isWide = (width: number): boolean => width >= PC_MIN_WIDTH;
+/** WB-5a 기기 화면의 짧은 쪽이 이보다 작으면 휴대폰이다. 가로로 돌려도 PC 배치로 바꾸지 않는다 */
+export const PHONE_MAX_SHORT_SIDE = 600;
+export const isWide = (width: number, screenShortSide = Infinity, landscape = true): boolean =>
+  width >= PC_MIN_WIDTH && screenShortSide >= PHONE_MAX_SHORT_SIDE && landscape;
+
+/** 기기가 가로 방향인가. 창 비율이 아니라 기기 화면을 봐서 키보드가 창 높이를 줄여도 바뀌지 않는다 */
+function screenLandscape(): boolean {
+  const t = screen.orientation?.type;
+  return t ? t.startsWith("landscape") : screen.width > screen.height;
+}
+
+/**
+ * 지금 창이 PC 배치인가(WB-5a). 기기 화면의 짧은 쪽과 방향을 함께 본다.
+ * 세로로 든 태블릿(폭 924px)이 PC 배치가 되고, 키보드를 올리거나 누를 때마다 배치가 바뀌었다(2026-11-27).
+ */
+export const isWideNow = (): boolean =>
+  isWide(window.innerWidth, Math.min(screen.width, screen.height), screenLandscape());
