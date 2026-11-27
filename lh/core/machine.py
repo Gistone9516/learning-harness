@@ -7,12 +7,24 @@ server가 결과를 action "ai" 이벤트로 다시 넣으면 그때 행동이 �
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any, Callable, Mapping, Optional
+from zoneinfo import ZoneInfo
 
 from . import select as sel
+from .defaults import TOPIC_MAX_CHARS
 from .types import (
+    FORM_DEFAULT,
+    VARIANT_DEFAULT,
+    FileNote,
+    Mode,
+    RunRecord,
+    Topic,
+    UnitMeta,
+    form_unit_key,
+    normalize_unit,
     EVENT_AI,
     EVENT_ARRIVE,
     EVENT_HINT_NOTICE,
@@ -44,7 +56,6 @@ from .types import (
     VmState,
     combo_key,
     parse_ts,
-    unit_key,
 )
 
 E_PHASE = "E_PHASE"
@@ -57,6 +68,8 @@ _RUN_TO_JUDGED = {
     Phase.UNIT_RUN: Phase.UNIT_EXPLAIN,
     Phase.COMBO_RUN: Phase.COMBO_EXPLAIN,
 }
+# 예측을 받으면 가는 실행 단계 (2.2 전환표, CO-23)
+_PREDICT_TO_RUN = {Phase.WARMUP_PREDICT: Phase.WARMUP_RUN, Phase.UNIT_PREDICT: Phase.UNIT_RUN}
 # 실행 단계에서 판정을 받으면 가는 판정 단계 (2.2 전환표)
 _SUBMIT_TO_JUDGED = _RUN_TO_JUDGED
 _EXPLAIN_PHASES = (Phase.UNIT_EXPLAIN, Phase.COMBO_EXPLAIN, Phase.WHY_ANSWER)
@@ -96,6 +109,22 @@ def new_state(subject: str, cfg: SubjectConfig) -> CycleState:
         fallback=None,
         vm=VmState.ABSENT,
     )
+
+
+def new_sandbox_state(subject: str, cfg: SubjectConfig) -> CycleState:
+    """샌드박스 모드의 처음 상태. idle이 없고 언제나 sandbox 단계다 (CO-23, IF-36)."""
+    return replace(new_state(subject, cfg), phase=Phase.SANDBOX, mode=Mode.SANDBOX)
+
+
+def local_date(now: str, cfg: SubjectConfig) -> str:
+    """now를 과목 timezone의 YYYY-MM-DD로 바꾼다 (IF-22a)."""
+    return parse_ts(now).astimezone(ZoneInfo(cfg.timezone)).date().isoformat()
+
+
+def active_topic(state: CycleState, now: str, cfg: SubjectConfig) -> Optional[Topic]:
+    """IF-35 오늘 수업. 날짜가 오늘이 아니면 읽을 때 없는 것으로 본다."""
+    t = state.topic
+    return t if t is not None and t.date == local_date(now, cfg) else None
 
 
 def _present(
@@ -139,19 +168,23 @@ def arrive_due(state: CycleState) -> bool:
     return state.hint_rung == HINT_REVEALED or (v is not None and v.verdict is Verdict.CORRECT)
 
 
-def _arrival_of(result: Mapping[str, Any]) -> Arrival:
+def _arrival_of(result: Mapping[str, Any], meta: Optional[UnitMeta]) -> Arrival:
+    """IF-33 usage와 files는 AI가 아니라 과제의 단위 정보(meta)에서 채운다."""
     return Arrival(
         summary=result["summary"],
         sections=tuple(ArrivalSection(x["title"], x["body"]) for x in result["sections"]),
         terms=tuple(result.get("terms", ())),
+        usage=meta.usage if meta else None,
+        files=meta.files if meta else (),
     )
 
 
 def _plan_arrive_now(state: CycleState) -> _Plan:
     """arrive 역할을 부르고 결과를 arrival에 채운다. 단계와 카드 상태는 그대로다."""
+    meta = state.challenge.meta if state.challenge else None
 
     def apply(result, _c):
-        return _Outcome(replace(state, arrival=_arrival_of(result)), action=EVENT_ARRIVE)
+        return _Outcome(replace(state, arrival=_arrival_of(result, meta)), action=EVENT_ARRIVE)
 
     return _Plan(role=AiRole.ARRIVE, apply=apply)
 
@@ -227,14 +260,52 @@ def _next_area(cfg: SubjectConfig, cards: tuple[Card, ...], current: str) -> Opt
     return None
 
 
-def _plan_unit(state: CycleState, area: str) -> _Plan:
-    """unit 역할로 다음 단위를 받아 unit_run으로 간다."""
+def _unit_meta(cfg: SubjectConfig, key: str, result: Mapping[str, Any]) -> Optional[UnitMeta]:
+    """IF-31 카탈로그 값이 먼저이고, 없으면 AI가 낸 값을 source ai로 쓴다. 둘 다 없으면 None."""
+    meta = sel.catalog_meta(cfg, key)
+    if meta is not None:
+        return meta
+    raw = result.get("meta")
+    if raw is None:
+        return None
+    return UnitMeta(
+        stars=int(raw["stars"]),
+        usage=raw["usage"],
+        files=tuple(FileNote(f["path"], f["about"]) for f in raw["files"]),
+        predict=bool(raw["predict"]),
+        source="ai",
+    )
+
+
+def _plan_unit(state: CycleState, area: str, ctx: StepCtx) -> _Plan:
+    """unit 역할로 다음 단위를 받아 unit_run으로 간다. meta.predict가 참이면 unit_predict로 간다 (CO-23)."""
+    cfg = ctx.cfg
+    topic_on = active_topic(state, ctx.now, cfg) is not None
 
     def apply(result, _check):
-        ch = Challenge("unit", result["unit"], unit_key(result["unit"]), area)
-        return _Outcome(_present(state, ch, Phase.UNIT_RUN, area), challenge=ch)
+        form = result.get("form", FORM_DEFAULT)
+        variant = result.get("variant", VARIANT_DEFAULT)
+        key = form_unit_key(result["unit"], form, variant)
+        meta = _unit_meta(cfg, key, result)
+        # CO-27 오늘 수업이 있으면 AI가 고른 영역으로 건너뛴다.
+        where = result["area"] if topic_on else area
+        ch = Challenge("unit", result["unit"], key, where, form=form, variant=variant, meta=meta)
+        phase = Phase.UNIT_PREDICT if meta is not None and meta.predict else Phase.UNIT_RUN
+        return _Outcome(_present(state, ch, phase, where), challenge=ch)
 
     return _Plan(role=AiRole.UNIT, prompt_state=replace(state, area_current=area), apply=apply)
+
+
+def _card_challenge(card: Card, cfg: SubjectConfig) -> Challenge:
+    """워밍업 과제. 카드 키의 형식 접두사(IF-32)를 떼어 단위 글자만 text로 둔다."""
+    text = card.key
+    if card.variant != VARIANT_DEFAULT:
+        text = text[len("err:") :]
+    if card.form != FORM_DEFAULT:
+        text = text[len(card.form) + 1 :]
+    return Challenge(
+        "warmup", text, card.key, card.area, form=card.form, variant=card.variant, meta=sel.catalog_meta(cfg, card.key)
+    )
 
 
 def _plan_start(state: CycleState, ctx: StepCtx) -> _Plan:
@@ -249,13 +320,13 @@ def _plan_start(state: CycleState, ctx: StepCtx) -> _Plan:
         and last is not None
         and parse_ts(ctx.now) - parse_ts(last) >= timedelta(hours=cfg.warmup_gap_hours)
     ):
-        ch = Challenge("warmup", target.key, target.key, target.area)
+        ch = _card_challenge(target, cfg)
 
         def apply_warm(_r, _c):
             return _Outcome(_present(state, ch, Phase.WARMUP_PREDICT, state.area_current), challenge=ch)
 
         return _Plan(apply=apply_warm)
-    return _plan_unit(state, state.area_current)
+    return _plan_unit(state, state.area_current, ctx)
 
 
 def _plan_next(state: CycleState, ctx: StepCtx) -> _Plan:
@@ -285,7 +356,7 @@ def _plan_next(state: CycleState, ctx: StepCtx) -> _Plan:
                 return _Outcome(_present(state, ch, Phase.COMBO_RUN, area), challenge=ch)
 
             return _Plan(role=AiRole.GOAL, apply=apply_goal)
-        return _plan_unit(state, area)
+        return _plan_unit(state, area, ctx)
 
     if p is Phase.COMBO_EXPLAIN:
         combo = state.challenge.card_key if state.challenge else None
@@ -299,10 +370,10 @@ def _plan_next(state: CycleState, ctx: StepCtx) -> _Plan:
 
     # why_answer
     if not sel.area_done(cards, area, cfg):
-        return _plan_unit(state, area)
+        return _plan_unit(state, area, ctx)
     nxt = _next_area(cfg, cards, area)
     if nxt is not None:
-        return _plan_unit(state, nxt)
+        return _plan_unit(state, nxt, ctx)
 
     def apply_final(_r, _c):
         ch = Challenge("final", str(cfg.final_task.get("text", "")), None, area)
@@ -317,10 +388,10 @@ def _plan_submit(state: CycleState, text: Optional[str]) -> _Plan:
     if state.hint_rung == HINT_REVEALED:
         return _err(E_PHASE)
 
-    if p is Phase.WARMUP_PREDICT:
-
+    if p in _PREDICT_TO_RUN:
+        # 워밍업과 unit_predict는 같은 처리다. 예측은 빈 문장도 받는다 (CO-23).
         def apply_pred(_r, _c):
-            return _Outcome(replace(state, phase=Phase.WARMUP_RUN, prediction=text))
+            return _Outcome(replace(state, phase=_PREDICT_TO_RUN[p], prediction=text or ""))
 
         return _Plan(apply=apply_pred)
 
@@ -447,8 +518,64 @@ def _plan_reveal(state: CycleState) -> _Plan:
     return _Plan(role=AiRole.REVEAL, apply=apply)
 
 
+def sandbox_target(run: RunRecord, cfg: SubjectConfig) -> Challenge:
+    """CO-29 샌드박스 review의 대상. 실행 기록의 명령이 단위 글자가 되고, 형식은 과목 unit_rules에서
+    패턴이 처음으로 맞는 것(없으면 cmd)이다. 카탈로그에 있으면 meta와 영역을 거기서 가져온다."""
+    text = normalize_unit(run.cmd)
+    form = next(
+        (f for f in cfg.unit_rules if re.fullmatch(cfg.unit_rules[f].pattern, text)), FORM_DEFAULT
+    )
+    key = form_unit_key(text, form)
+    entry = cfg.catalog_entry(key)
+    area = entry.area if entry is not None else cfg.areas[0].id
+    return Challenge("unit", text, key, area, form=form, meta=entry.meta() if entry is not None else None)
+
+
+def _plan_review(state: CycleState, text: Optional[str], ctx: StepCtx) -> _Plan:
+    """CO-23, CO-29 샌드박스에서 마지막 실행 기록 하나를 본다. 설명이 있으면 판정, 없으면 도착지 설명."""
+    if not state.runs:
+        return _err(E_NO_RUN)
+    target = sandbox_target(state.runs[-1], ctx.cfg)
+    prompt_state = replace(state, challenge=target)
+    if (text or "").strip():
+
+        def apply_verdict(result, _c):
+            v = _verdict_of(result)
+            return _Outcome(
+                replace(state, last_verdict=v, arrival=None, disputed=False), challenge=target, verdict=v
+            )
+
+        return _Plan(role=AiRole.VERDICT, prompt_state=prompt_state, apply=apply_verdict)
+
+    def apply_arrive(result, _c):
+        return _Outcome(
+            replace(state, arrival=_arrival_of(result, target.meta), last_verdict=None), challenge=target
+        )
+
+    return _Plan(role=AiRole.ARRIVE, prompt_state=prompt_state, apply=apply_arrive)
+
+
+def _plan_topic(state: CycleState, text: Optional[str], ctx: StepCtx) -> _Plan:
+    """IF-35 오늘 수업을 정하거나(문장) 지운다(빈 문장). practice에서만 받고 AI는 부르지 않는다."""
+    if state.mode is not Mode.PRACTICE:
+        return _err(E_PHASE)
+    t = (text or "").strip()
+    if len(t) > TOPIC_MAX_CHARS or "\n" in t or "\r" in t:
+        return _err(E_BAD_INPUT)
+
+    def apply(_r, _c):
+        topic = Topic(t, local_date(ctx.now, ctx.cfg)) if t else None
+        return _Outcome(replace(state, topic=topic))
+
+    return _Plan(apply=apply)
+
+
 def _decide(state: CycleState, action: str, text: Optional[str], ctx: StepCtx) -> _Plan:
     """행동 하나를 계획으로 바꾼다. 허용과 AI 필요 여부는 모두 여기서만 정한다."""
+    if action == Action.TOPIC.value:
+        return _plan_topic(state, text, ctx)
+    if state.phase is Phase.SANDBOX:
+        return _plan_review(state, text, ctx) if action == Action.REVIEW.value else _err(E_PHASE)
     if state.phase is Phase.TRACK_DONE:
         return _err(E_PHASE)
     if action == EVENT_SYSTEM:
@@ -567,5 +694,6 @@ def _accept(
         arrival=new.arrival,
         check=out.check,
         ai=ai_meta,
+        mode=new.mode,
     )
     return StepResult(state=new, record=record)

@@ -9,7 +9,19 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional, Union
 
-from .types import AiRole, SubjectConfig, Verdict, normalize_unit, unit_key
+from . import select as sel
+from .defaults import FILES_MAX, STARS, meta_limit
+from .types import (
+    FORM_DEFAULT,
+    UNIT_FORMS,
+    UNIT_VARIANTS,
+    VARIANT_DEFAULT,
+    AiRole,
+    SubjectConfig,
+    Verdict,
+    form_unit_key,
+    normalize_unit,
+)
 
 OUTSIDE_TEXT_MAX = 40  # CO-8 JSON 바깥에 허용하는 공백 아닌 글자 수
 REPEAT_RATIO = 0.5  # CO-14c 두 문장의 핵심 낱말이 이 비율 이상 겹치면 되풀이로 본다
@@ -49,6 +61,11 @@ SCHEMAS: dict[AiRole, dict[str, str]] = {
     AiRole.ARRIVE: {"summary": "str", "sections": "sections", "terms": "list"},
     AiRole.CARD: {"gist": "str", "missing": "str_or_null"},
     AiRole.TERM: {"meaning": "str"},
+}
+
+# 있어도 되고 없어도 되는 키 (CO-24). 리눅스 과목처럼 형식과 단위 정보를 쓰지 않는 과목은 내지 않는다.
+OPTIONAL: dict[AiRole, dict[str, str]] = {
+    AiRole.UNIT: {"form": "str", "variant": "str", "from": "str", "meta": "meta"},
 }
 
 # 문자열 필드가 받는 길이 상한의 limits 키 (IF-20). 여기 없는 필드는 줄바꿈만 막는다.
@@ -110,6 +127,8 @@ class ValidateCtx:
     unit_exists: Optional[bool] = None
     # CO-14b term 역할일 때 현재 과제의 단위 문자열들
     current_units: tuple[str, ...] = ()
+    # CO-27 오늘 수업이 켜져 있으면 area는 config 영역 어느 것이든 된다. machine.active_topic으로 정한다.
+    topic_active: bool = False
 
 
 Result = Union[Ok, Reject]
@@ -152,6 +171,8 @@ def _check_type(kind: str, v: Any) -> bool:
             isinstance(x, dict) and isinstance(x.get("title"), str) and isinstance(x.get("body"), str)
             for x in v
         )
+    if kind == "meta":
+        return isinstance(v, dict)
     return isinstance(v, list) and all(isinstance(x, str) for x in v)
 
 
@@ -256,23 +277,110 @@ def _check_arrival(data: dict[str, Any], cfg: SubjectConfig) -> Optional[str]:
     return None
 
 
+def key_form(key: str) -> Optional[str]:
+    """카드 키(IF-32)가 가리키는 형식. 오류 단위(err:)와 조합(combo:) 키는 None이다."""
+    if key.startswith(("err:", "combo:")):
+        return None
+    for f in UNIT_FORMS:
+        if f != FORM_DEFAULT and key.startswith(f + ":"):
+            return f
+    return FORM_DEFAULT
+
+
+def _deny_hit(form: str, unit: str, deny: tuple[str, ...]) -> bool:
+    """CO-15 공백으로 나눈 토큰이 deny_tokens와 같은가. sql은 대소문자를 가리지 않고 낱말 단위로 본다."""
+    if form == "sql":
+        words = {w.upper() for w in re.findall(r"\w+", unit)}
+        return any(t.upper() in words for t in deny)
+    return any(tok in deny for tok in unit.split())
+
+
+def _check_meta(meta: dict[str, Any], cfg: SubjectConfig) -> Optional[str]:
+    """IF-30 AI가 낸 단위 정보. source는 키트가 붙이므로 AI는 내지 않는다."""
+    allowed = {"stars", "usage", "files", "predict"}
+    for k in sorted(set(meta) - allowed):
+        return f"extra_key:meta.{k}"
+    stars = meta.get("stars")
+    if isinstance(stars, bool) or stars not in STARS:
+        return "bad:meta.stars"
+    usage = meta.get("usage")
+    if not isinstance(usage, str) or not usage.strip():
+        return "bad:meta.usage"
+    if "\n" in usage or "\r" in usage:
+        return "newline_in:meta.usage"
+    if len(usage) > meta_limit(cfg, "usage_chars"):
+        return f"too_long:meta.usage (max {meta_limit(cfg, 'usage_chars')} chars)"
+    files = meta.get("files")
+    if not isinstance(files, list) or len(files) > FILES_MAX:
+        return f"bad:meta.files (list of at most {FILES_MAX})"
+    for f in files:
+        if not isinstance(f, dict) or set(f) != {"path", "about"}:
+            return "bad:meta.files"
+        path, about = f["path"], f["about"]
+        if not isinstance(path, str) or not isinstance(about, str) or not path.strip():
+            return "bad:meta.files"
+        if any(c in path + about for c in "\r\n"):
+            return "newline_in:meta.files"
+        if len(about) > meta_limit(cfg, "about_chars"):
+            return f"too_long:meta.files.about (max {meta_limit(cfg, 'about_chars')} chars)"
+    if not isinstance(meta.get("predict"), bool):
+        return "bad:meta.predict"
+    return None
+
+
 def _check_unit(data: dict[str, Any], ctx: ValidateCtx) -> Optional[str]:
-    """CO-11, CO-15, CO-16."""
+    """CO-11, CO-15, CO-16, CO-24, CO-25, CO-27."""
     cfg = ctx.cfg
     unit = data["unit"]
+    form = data.get("form", FORM_DEFAULT)
+    variant = data.get("variant", VARIANT_DEFAULT)
+    if form not in UNIT_FORMS:
+        return f"bad_form:{form}"
+    if variant not in UNIT_VARIANTS:
+        return f"bad_variant:{variant}"
+    rule = cfg.rule_for(form)
+    if rule is None:
+        return f"form_not_allowed:{form}"
     # CO-15 단위 전체가 맞아야 한다. 과목 pattern에 ^와 $가 빠져도 일부만 맞는 단위를 통과시키지 않는다.
-    if not re.fullmatch(cfg.unit_rule.pattern, unit):
+    if not re.fullmatch(rule.pattern, unit):
         return "unit_pattern_mismatch"
-    if any(tok in cfg.unit_rule.deny_tokens for tok in unit.split()):
+    if _deny_hit(form, unit, rule.deny_tokens):
         return "unit_deny_token"
     area = data["area"]
     if area not in cfg.area_ids():
         return f"unknown_area:{area}"
-    if area != ctx.area_current:
+    # CO-27 오늘 수업이 있으면 영역 순서를 건너뛰어도 된다.
+    if not ctx.topic_active and area != ctx.area_current:
         return f"area_mismatch (current area is {ctx.area_current})"
-    if unit_key(unit) in ctx.verified_keys:
+    key = form_unit_key(unit, form, variant)
+    if key in ctx.verified_keys:
         return "unit_already_verified"
-    if cfg.unit_rule.exists_check and ctx.unit_exists is False:
+
+    # CO-25 오류 단위는 같은 형식의 verified 카드를 비튼 것이다.
+    src = data.get("from")
+    if variant == "error":
+        if src is None:
+            return "missing_key:from"
+        src = normalize_unit(src)
+        if src not in ctx.verified_keys:
+            return "from_not_verified"
+        if key_form(src) != form:
+            return "from_form_mismatch"
+        if src == form_unit_key(unit, form):
+            return "error_unit_same_as_from"
+    elif src is not None:
+        return "from_only_for_error_variant"
+
+    # CO-24 카탈로그에 없는 단위는 AI가 meta를 함께 낸다. 있으면 형식만 본다.
+    meta = data.get("meta")
+    if meta is None:
+        if sel.meta_required(cfg, key):
+            return "missing_key:meta"
+    else:
+        bad = _check_meta(meta, cfg)
+        if bad:
+            return bad
+    if rule.exists_check and ctx.unit_exists is False:
         return "unit_not_found_on_vm"
     return None
 
@@ -299,7 +407,11 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
             return Reject(f"missing_key:{key}")
         if not _check_type(kind, data[key]):
             return Reject(f"wrong_type:{key}")
-    extra = sorted(set(data) - set(schema))
+    optional = OPTIONAL.get(role, {})
+    for key, kind in optional.items():
+        if key in data and not _check_type(kind, data[key]):
+            return Reject(f"wrong_type:{key}")
+    extra = sorted(set(data) - set(schema) - set(optional))
     if extra:
         return Reject(f"extra_key:{extra[0]}")
 
@@ -322,6 +434,10 @@ def parse(role: AiRole, raw: str, ctx: ValidateCtx) -> Result:
                 return Reject(bad)
             if (role, key) in _NON_EMPTY and not item.strip():
                 return Reject(f"empty:{key}")
+
+    for key in optional:
+        if key in data and isinstance(data[key], str) and ("\n" in data[key] or "\r" in data[key]):
+            return Reject(f"newline_in:{key}")
 
     if role is AiRole.UNIT:
         bad = _check_unit(data, ctx)
