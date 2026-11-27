@@ -36,6 +36,8 @@ button { cursor: pointer; }
 /* WB-4d 전체 화면 버튼. 머리 오른쪽 위, 진행률 점 줄에 조용히 둔다 */
 .cy-fs { position: absolute; top: var(--lh-s1); right: var(--lh-s2); width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--lh-r-xs); background: transparent; color: var(--lh-ink-faint); font-size: 18px; line-height: 1; }
 .cy-fs.is-on { color: var(--lh-primary); }
+/* 전체 화면에서는 상태 표시줄이 사라져 머리가 화면 위 경계(카메라 구멍)에 붙으므로 위 여백을 더 둔다 */
+:root:fullscreen .cy-frame { padding-top: max(env(safe-area-inset-top), 28px); }
 .cy-tail { display: none; flex: none; margin: 0; padding: var(--lh-s2) var(--lh-s3); border-radius: var(--lh-r-xs); background: var(--lh-code-bg); color: var(--lh-code-ink); font-family: var(--lh-font-mono); font-size: 12px; line-height: 1.4; white-space: pre-wrap; word-break: break-all; }
 :root[data-input="sheet"] .cy-tail:not(:empty) { display: block; }
 :root[data-input="sheet"] .cy-sheet { flex: 1; height: auto; min-height: 0; border-radius: 0; box-shadow: none; }
