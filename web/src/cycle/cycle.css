@@ -29,6 +29,8 @@ button { cursor: pointer; }
 :root[data-input="term"] .cy-sheet,
 :root[data-input="sheet"] .cy-dots,
 :root[data-input="sheet"] .cy-body { display: none; }
+.cy-tail { display: none; flex: none; margin: 0; padding: var(--lh-s2) var(--lh-s3); border-radius: var(--lh-r-xs); background: var(--lh-code-bg); color: var(--lh-code-ink); font-family: var(--lh-font-mono); font-size: 12px; line-height: 1.4; white-space: pre-wrap; word-break: break-all; }
+:root[data-input="sheet"] .cy-tail:not(:empty) { display: block; }
 :root[data-input="sheet"] .cy-sheet { flex: 1; height: auto; min-height: 0; border-radius: 0; box-shadow: none; }
 
 .cy-header { flex: none; padding: var(--lh-s2) var(--lh-s4) var(--lh-s3); background: var(--lh-surface); border-bottom: 1px solid var(--lh-line); position: relative; }
@@ -50,8 +52,8 @@ button { cursor: pointer; }
 .cy-band-btn { border: 1px solid var(--lh-amber-line); border-radius: var(--lh-r-xs); background: transparent; padding: var(--lh-s1) var(--lh-s3); color: inherit; }
 .cy-termwrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .cy-term { flex: 1; min-height: 0; background: var(--lh-code-bg); padding: var(--lh-s2); overflow: hidden; }
-/* WB-4b 터미널은 세로 터치 이동만 받고, 끝에 닿아도 화면 전체를 끌고 가지 않는다 */
-.cy-term .xterm-viewport { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+/* WB-4b 터치 스크롤은 parts/terminal/touch-scroll.ts가 맡는다. 끝에 닿아도 화면 전체를 끌고 가지 않는다 */
+.cy-term { overscroll-behavior: contain; }
 
 .cy-keys { flex: none; display: flex; gap: var(--lh-s1); padding: var(--lh-s1) var(--lh-s2); background: var(--lh-surface-sunk); border-top: 1px solid var(--lh-line); overflow-x: auto; }
 .cy-key { flex: 1 0 auto; min-width: 34px; padding: var(--lh-s2); border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-xs); background: var(--lh-surface); font-size: 13px; }

@@ -5,7 +5,7 @@ import type { Api } from "../api";
 import { createController } from "../controller";
 import { createDraftStore } from "../draft";
 import { createKeyPad } from "../keypad";
-import { isWide, sheetHeightPx } from "../keyboard";
+import { isWide, sheetHeightPx, TAIL_LINES } from "../keyboard";
 import { selectionContext, selectionTerm } from "../term-model";
 import { arrivalArrived, challengePresented, nextOpen, verdictArrived } from "../sheet-open";
 import { createSocket, wsUrl } from "../socket";
@@ -57,6 +57,9 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   const termWrap = el("div", { class: "cy-termwrap" }, termHost, lookup);
   const keyBar = createKeyBar(pad, (d) => socket.send({ t: "in", d }));
   const body = el("div", { class: "cy-body" }, notice.root, termWrap);
+  // WB-4a 시트에 설명을 쓰는 동안 터미널이 숨으므로 출력 끝 몇 줄을 시트 위쪽에 고정해 보여 준다
+  const tail = el("pre", { class: "cy-tail" });
+  sheet.root.insertBefore(tail, sheet.root.children[1] ?? null);
   const frame = el("div", { class: "cy-frame" }, header.root, body, keyBar.root, sheet.root);
   root.replaceChildren(frame);
 
@@ -113,6 +116,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     keyBar.root.hidden = !(vp.keyboardUp && !wide && vp.input !== "sheet");
     // 터미널은 남은 높이를 쓰므로 레이아웃이 자리를 잡은 뒤 크기를 맞춘다. 시트 입력 중에는 터미널이 숨어 있어 맞추지 않는다
     if (vp.input !== "sheet") requestAnimationFrame(() => term.fit());
+    else tail.textContent = term.tailLines(TAIL_LINES).join("\n");
   };
 
   const setOpen = (ev: Parameters<typeof nextOpen>[1]): void => {

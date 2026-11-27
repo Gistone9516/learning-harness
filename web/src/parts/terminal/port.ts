@@ -19,8 +19,17 @@ export interface TerminalPort {
   getSelection(): string;
   /** 고른 글자가 시작한 줄의 글자(WB-24 context). 고른 것이 없으면 빈 문자열 */
   getSelectionLine(): string;
+  /** 화면 끝쪽의 빈 줄이 아닌 마지막 n줄(WB-4a 시트 입력 중 출력 보기) */
+  tailLines(n: number): string[];
   focus(): void;
   dispose(): void;
+}
+
+/** 끝의 빈 줄(프롬프트 아래 남은 칸)을 떼고 마지막 n줄을 돌려준다 */
+export function lastNonEmpty(lines: string[], n: number): string[] {
+  let end = lines.length;
+  while (end > 0 && lines[end - 1].trim() === "") end--;
+  return lines.slice(Math.max(0, end - n), end);
 }
 
 export interface TerminalOptions {

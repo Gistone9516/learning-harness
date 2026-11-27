@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { lastNonEmpty } from "../parts/terminal/port";
+import { createTouchScroller } from "../parts/terminal/touch-scroll";
 import { describe, expect, it } from "vitest";
 import { createApi, parseStateBody } from "./api";
 import { BUBBLE_MS, dots, isSubmitKey, NOTE_MS, taskLine, vmBand } from "./chrome-model";
@@ -146,7 +148,24 @@ describe("WB-3 WB-4 WB-5 높이와 시트", () => {
     const css = readFileSync(new URL("./cycle.css", import.meta.url), "utf8");
     expect(css).toMatch(/:root\[data-input="term"\] \.cy-sheet/);
     expect(css).toMatch(/:root\[data-input="sheet"\] \.cy-body/);
-    expect(css).toMatch(/\.xterm-viewport \{[^}]*touch-action: pan-y[^}]*overscroll-behavior: contain/);
+    expect(css).toMatch(/\.cy-term \{ overscroll-behavior: contain; \}/);
+    expect(css).toMatch(/:root\[data-input="sheet"\] \.cy-tail/);
+  });
+
+  it("WB-4a 출력 끝은 뒤쪽 빈 줄을 떼고 마지막 n줄", () => {
+    expect(lastNonEmpty(["a", "b", "c", "$ ", "", "  "], 2)).toEqual(["c", "$ "]);
+    expect(lastNonEmpty(["", ""], 3)).toEqual([]);
+  });
+
+  it("WB-4b 터치: 조금 움직이면 탭, 끌면 줄 단위로 굴리고 남은 픽셀은 이어 붙인다", () => {
+    const s = createTouchScroller(() => 10);
+    s.start(100, 0);
+    expect(s.move(96, 10)).toBe(null);
+    expect(s.move(85, 20)).toBe(1);
+    expect(s.move(80, 30)).toBe(1);
+    expect(s.move(100, 40)).toBe(-2);
+    expect(s.end()).not.toBe(0);
+    expect(s.fling(0.01, 16)).toBe(null);
   });
 
   it("WB-4 접힘은 손잡이와 한 줄 높이", () => {

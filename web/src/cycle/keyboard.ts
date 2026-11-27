@@ -15,6 +15,9 @@ export function inputMode(i: { keyboardUp: boolean; wide: boolean; target: Input
   return i.keyboardUp && !i.wide ? i.target : null;
 }
 
+/** WB-4a 시트 입력 중 시트 위에 고정해 보여 줄 터미널 출력 줄 수 */
+export const TAIL_LINES = 6;
+
 /** 접힘 단계의 시트 높이(손잡이와 한 줄), px */
 export const SHEET_COLLAPSED_PX = 72;
 export const SHEET_RATIO_NO_KEYBOARD = 0.4;

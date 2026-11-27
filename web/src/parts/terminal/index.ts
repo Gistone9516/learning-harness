@@ -4,7 +4,8 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { TerminalOptions, TerminalPort } from "./port";
+import { lastNonEmpty, type TerminalOptions, type TerminalPort } from "./port";
+import { createTouchScroller } from "./touch-scroll";
 
 export type { TerminalPort, TerminalOptions } from "./port";
 export { fontSizeFor } from "./port";
@@ -35,6 +36,38 @@ export function mountTerminal(host: HTMLElement, opts: TerminalOptions): Termina
   let onResize: ((cols: number, rows: number) => void) | null = null;
   term.onResize(({ cols, rows }) => onResize?.(cols, rows));
 
+  // WB-4b 터치 스크롤. 끌기로 넘어간 뒤에만 기본 동작을 막아, 탭으로 초점을 주는 것은 그대로 둔다
+  const scroller = createTouchScroller(() => host.clientHeight / Math.max(1, term.rows));
+  let flingFrame = 0;
+  const stopFling = (): void => {
+    if (flingFrame) cancelAnimationFrame(flingFrame);
+    flingFrame = 0;
+  };
+  host.addEventListener("touchstart", (e) => {
+    stopFling();
+    if (e.touches.length === 1) scroller.start(e.touches[0].clientY, e.timeStamp);
+  }, { passive: true });
+  host.addEventListener("touchmove", (e) => {
+    if (e.touches.length !== 1) return;
+    const lines = scroller.move(e.touches[0].clientY, e.timeStamp);
+    if (lines === null) return;
+    e.preventDefault();
+    if (lines) term.scrollLines(lines);
+  }, { passive: false });
+  host.addEventListener("touchend", () => {
+    let v = scroller.end();
+    let last = performance.now();
+    const step = (now: number): void => {
+      const r = scroller.fling(v, now - last);
+      last = now;
+      if (!r) return stopFling();
+      if (r.lines) term.scrollLines(r.lines);
+      v = r.v;
+      flingFrame = requestAnimationFrame(step);
+    };
+    if (v) flingFrame = requestAnimationFrame(step);
+  }, { passive: true });
+
   return {
     onData(fn) {
       term.onData(fn);
@@ -59,7 +92,16 @@ export function mountTerminal(host: HTMLElement, opts: TerminalOptions): Termina
       if (!pos) return "";
       return term.buffer.active.getLine(pos.start.y)?.translateToString(true) ?? "";
     },
+    tailLines(n) {
+      const buf = term.buffer.active;
+      const lines: string[] = [];
+      for (let y = 0; y < buf.length; y++) lines.push(buf.getLine(y)?.translateToString(true) ?? "");
+      return lastNonEmpty(lines, n);
+    },
     focus: () => term.focus(),
-    dispose: () => term.dispose(),
+    dispose: () => {
+      stopFling();
+      term.dispose();
+    },
   };
 }
