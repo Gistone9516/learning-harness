@@ -15,6 +15,7 @@ from lh.core.types import Card, CycleState, Mode, SubjectConfig, TurnRecord, VmS
 from lh.memory.dirs import DirsSeen
 from lh.memory.glossary import Glossary
 from lh.memory.cards import CardStore
+from lh.memory.commandlog import CommandLog
 from lh.memory.cycle import load_or_recover, write_cycle
 from lh.memory.embed import SharedEmbedder
 from lh.memory.index import IndexScheduler, SubjectIndex
@@ -199,6 +200,7 @@ async def open_subject(
         vm=vm_factory(cfg, folder),
         lock_file=lock,
         glossary=Glossary(paths.glossary),
+        commands=CommandLog(paths.commands),
     )
     if rebuilt:
         on_rebuilt(sid, rebuilt, records)

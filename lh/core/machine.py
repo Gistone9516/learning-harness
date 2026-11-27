@@ -7,7 +7,6 @@ server가 결과를 action "ai" 이벤트로 다시 넣으면 그때 행동이 �
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any, Callable, Mapping, Optional
@@ -15,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from . import select as sel
 from .defaults import TOPIC_MAX_CHARS
+from .sqlwrap import unwrap_sql
 from .types import (
     FORM_DEFAULT,
     VARIANT_DEFAULT,
@@ -59,9 +59,6 @@ from .types import (
 )
 
 E_PHASE = "E_PHASE"
-# CO-29 sql 감싸개 명령 sql "..."와 화면이 큰따옴표 안에 붙인 \ 이스케이프(WB-36)
-_SQL_WRAP = re.compile(r'sql "((?:[^"\\]|\\.)*)"')
-_SQL_UNESCAPE = re.compile(r"\\(.)")
 E_NO_RUN = "E_NO_RUN"
 E_BAD_INPUT = "E_BAD_INPUT"
 
@@ -530,10 +527,10 @@ def sandbox_target(run: RunRecord, cfg: SubjectConfig) -> Challenge:
     """
     text = normalize_unit(run.cmd)
     form = FORM_DEFAULT
-    m = _SQL_WRAP.fullmatch(text)
-    if m is not None and cfg.rule_for("sql") is not None:
+    inner = unwrap_sql(text)
+    if inner is not None and cfg.rule_for("sql") is not None:
         form = "sql"
-        text = normalize_unit(_SQL_UNESCAPE.sub(r"\1", m.group(1)))
+        text = normalize_unit(inner)
     key = form_unit_key(text, form)
     entry = cfg.catalog_entry(key)
     area = entry.area if entry is not None else cfg.areas[0].id

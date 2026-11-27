@@ -38,6 +38,11 @@ class StatePaths:
         return self.root / "turns.jsonl"
 
     @property
+    def commands(self) -> Path:
+        """ME-29 사용한 명령 기록. 두 모드가 한 파일을 쓰고 줄마다 mode를 담는다."""
+        return self.root / "commands.jsonl"
+
+    @property
     def cards(self) -> Path:
         return self.root / "cards"
 

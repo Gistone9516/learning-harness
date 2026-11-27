@@ -95,6 +95,14 @@ def parse_act_body(body: Any) -> tuple[int, str, Optional[str]]:
     return seq, action, text
 
 
+async def history(request: web.Request) -> web.Response:
+    """SV-24 사용한 명령 기록 (IF-38). 과목 잠금을 쥐지 않고 상태를 바꾸지 않는다. mode가 없으면 두 모드를 합친다."""
+    sub = lookup(request.app[CTX_KEY], request.match_info["id"])
+    raw = request.query.get("mode")
+    groups = sub.commands.history(parse_mode(raw) if raw is not None else None) if sub.commands else []
+    return web.json_response({"groups": groups})
+
+
 async def act(request: web.Request) -> web.Response:
     ctx = request.app[CTX_KEY]
     sub = lookup(ctx, request.match_info["id"])
@@ -165,6 +173,7 @@ def add_routes(app: web.Application, static: Optional[Path]) -> None:
     app.router.add_get("/api/health", health)
     app.router.add_get("/api/subjects", subjects)
     app.router.add_get("/api/s/{id}/state", get_state)
+    app.router.add_get("/api/s/{id}/history", history)
     app.router.add_post("/api/s/{id}/act", act)
     app.router.add_post("/api/s/{id}/term", term)
     if static is not None:

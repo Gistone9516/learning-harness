@@ -12,7 +12,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Awaitable, Optional
 
+from lh.core.sqlwrap import unwrap_sql
 from lh.core.types import (
+    FORM_DEFAULT,
     CycleState,
     Mode,
     RunRecord,
@@ -21,6 +23,7 @@ from lh.core.types import (
     parse_ts,
 )
 from lh.memory.cards import CardStore
+from lh.memory.commandlog import CommandEntry, CommandLog
 from lh.memory.dirs import DirsSeen
 from lh.memory.glossary import Glossary
 from lh.memory.index import IndexScheduler, SubjectIndex
@@ -194,6 +197,7 @@ class SubjectRuntime:
     _reset_task: Optional["asyncio.Task[Any]"] = None
     lock_file: Any = None
     glossary: Optional[Glossary] = None
+    commands: Optional[CommandLog] = None
     slots: dict[Mode, ModeSlot] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -229,12 +233,28 @@ class SubjectRuntime:
     def on_run(self, rec: RunRecord) -> None:
         """새 기록은 터미널을 쓰는 모드의 상태로 간다. 지도 경로가 나왔으면 두 모드 모두에 알린다."""
         slot = self.slot(self.input_mode)
+        self.log_command(rec, slot)
         changed = self.dirs.add_from_cmd(rec.cmd, [n.path for n in self.cfg.dir_map])
         pushed = slot.on_run(rec)
         if changed:
             for s in self.slots.values():
                 if s is not slot or not pushed:
                     s.push_state()
+
+    def log_command(self, rec: RunRecord, slot: ModeSlot) -> None:
+        """SV-24 오류 없이 끝난 명령만 기록한다. 상태, seq, rev는 건드리지 않고, 쓰기에 실패해도 실행 기록 흐름은 막지 않는다."""
+        if self.commands is None or rec.exit != 0 or not rec.cmd.strip():
+            return
+        ch = slot.state.challenge
+        form = ch.form if ch is not None else FORM_DEFAULT
+        cmd = rec.cmd
+        if form == "sql":
+            inner = unwrap_sql(cmd.strip())
+            cmd = inner if inner is not None else cmd
+        try:
+            self.commands.append(CommandEntry(cmd=cmd, form=form, mode=slot.mode, ts=rec.ts))
+        except OSError:
+            log.error("과목 %s의 명령 기록을 쓰지 못함", self.id, exc_info=True)
 
     def flush_runs(self) -> None:
         """잠금이 비었을 때, 턴이 도는 동안 쌓인 다른 모드의 실행 기록을 상태에 합친다."""
