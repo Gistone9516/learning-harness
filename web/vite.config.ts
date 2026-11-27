@@ -11,7 +11,8 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => {
   const cycle = mode === "cycle";
   return {
-    base: "/",
+    // v5 묶음은 /study 게이트웨이가 하위 경로에서 쓰므로 예전처럼 상대 경로로 둔다(통합 검토, 2026-11-27)
+    base: cycle ? "/" : "./",
     build: {
       outDir: "dist",
       target: "es2022",

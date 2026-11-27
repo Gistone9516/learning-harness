@@ -115,7 +115,7 @@ handle(subject, seq, action, text) -> CycleState
 ## 8a. 과목 확장 (SoT §9, 2026-11-27)
 
 - **SV-18 화면 경로**: 정적 처리기 앞에 `GET /{path}/practice`와 `GET /{path}/sandbox`를 두고 `cycle.html`을 돌려준다(`path`는 등록된 과목의 IF-27 값만). `GET /`는 `cycle.html`(과목 목록). 지금 `/cycle.html`은 그대로 둔다. 모르는 경로는 v5 `index.html`로 넘기지 않고 404다(오타가 v5 화면으로 열리지 않게). 화면 번들은 중첩 경로에서도 읽히도록 절대 경로(`/assets/...`)로 빌드한다. 인증은 지금처럼 `/api/*`만 본다.
-- **SV-19 모드별 상태**: 과목 실행체가 모드마다 CycleState를 하나씩 들고, 과목 잠금(SV-9)은 두 모드가 함께 쓴다(턴 로그와 카드가 하나라서). `state`와 `act`는 `?mode=`, WebSocket은 인증 메시지의 `mode`로 고른다. WebSocket은 고른 모드의 상태만 내려 보낸다.
+- **SV-19 모드별 상태**: 과목 실행체가 모드마다 CycleState를 하나씩 들고, 과목 잠금(SV-9)은 두 모드가 함께 쓴다(턴 로그와 카드가 하나라서). `state`와 `act`는 `?mode=`, WebSocket은 인증 메시지의 `mode`로 고른다. WebSocket은 고른 모드의 상태만 내려 보낸다. `seq`는 모드마다 따로 센다(E_STALE이 모드별 상태 기준이라서). 그래서 함께 쓰는 턴 로그에서 기록은 `(seq, mode)`로 찾는다. 터미널 실행 기록은 마지막으로 `in`을 보낸 연결의 모드 상태에 들어가고, `out`, `vm`, `note`는 모든 연결에 간다. `term`도 `?mode=`를 받는다(구현에서 확정, 2026-11-27).
 - **SV-20 샌드박스 처리**: SV-8의 자동 `system`(첫 단위 만들기)은 `practice`에만 한다. `review`는 SV-9와 같은 잠금과 AI 호출 규칙을 따른다. 설명 없는 `review`는 `arrive` 한 번이다.
 - **SV-21 단위 정보 채우기**: 단위가 받아들여지면 카탈로그(IF-31)에서 `meta`를 찾아 Challenge에 붙이고, 없으면 AI가 낸 값을 붙이고 후보 파일에 한 줄을 더한다. 도착지 설명을 만들면 `meta`의 `usage`, `files`를 Arrival 고정 칸(IF-33)에 키트가 채운다.
 - **SV-22 등록 검사 추가**(SV-16): `path`가 다른 과목과 같거나 형식이 틀리면 거부한다. `catalog.json`이 있으면 읽어 형식을 검사하고, 틀리면 거부하지 않고 카탈로그 없이 등록하며 이유를 시작 로그에 남긴다.
