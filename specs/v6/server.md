@@ -139,6 +139,6 @@ handle(subject, seq, action, text) -> CycleState
 
 ## 11. 사용한 명령 기록
 
-- **SV-24** 실행 기록(RunRecord)이 잡힐 때마다(SoT 4절 `run` 프레임을 보내는 곳) `exit == 0`이고 `cmd`가 비어 있지 않으면 ME-29에 한 줄을 넣는다. form이 sql이면 `sql` 감싸개를 벗겨 SQL 문장만 남긴다. 감싸개 모양은 과목 config가 아니라 키트의 sql 감싸개 규칙 한 곳에서 정한다.
+- **SV-24** 실행 기록(RunRecord)이 잡힐 때마다(SoT 4절 `run` 프레임을 보내는 곳) `exit == 0`이고 `cmd`가 비어 있지 않으면 ME-29에 한 줄을 넣는다. 명령이 `sql` 감싸개 모양이면 과제의 form과 상관없이 form을 sql로 하고 감싸개를 벗겨 SQL 문장만 남긴다(과제 form만 보면 cmd 과제나 샌드박스에서 친 SQL이 `sql` 묶음 하나로 쌓였음, 2026-11-27). 그 밖에는 지금 과제의 form을 쓴다. 감싸개 모양은 과목 config가 아니라 키트의 sql 감싸개 규칙 한 곳에서 정한다.
 - `GET /api/s/{id}/history?mode=practice|sandbox` 는 IF-38 HistoryReply를 돌려준다. 토큰이 필요하고(SV-1) 과목 잠금은 쥐지 않는다. mode를 빼면 둘 다 합친다.
 - 기록 추가는 사이클 상태와 `seq`, `rev`를 바꾸지 않는다. 화면은 새 `run` 프레임을 받으면 기록을 다시 불러온다.

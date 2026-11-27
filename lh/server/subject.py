@@ -248,9 +248,11 @@ class SubjectRuntime:
         ch = slot.state.challenge
         form = ch.form if ch is not None else FORM_DEFAULT
         cmd = rec.cmd
-        if form == "sql":
-            inner = unwrap_sql(cmd.strip())
-            cmd = inner if inner is not None else cmd
+        # 학습자가 sql 감싸개를 직접 쳤으면 과제의 form과 상관없이 SQL로 본다.
+        # 과제 form만 보면 cmd 과제나 샌드박스에서 친 SQL이 sql 묶음 하나로 쌓인다(실제 시험, 2026-11-27).
+        inner = unwrap_sql(cmd.strip())
+        if inner is not None:
+            form, cmd = "sql", inner
         try:
             self.commands.append(CommandEntry(cmd=cmd, form=form, mode=slot.mode, ts=rec.ts))
         except OSError:

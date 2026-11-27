@@ -82,3 +82,11 @@ def test_sv24_history_requires_token_and_known_subject(tmp_path: Path) -> None:
     from .harness import run
 
     run(body())
+
+
+def test_SV_24_sql_wrapper_is_sql_whatever_the_challenge_form():
+    # 과제 form이 cmd여도 학습자가 sql 감싸개를 쳤으면 SQL 묶음으로 남는다(2026-11-27)
+    from lh.core.sqlwrap import unwrap_sql
+
+    assert unwrap_sql('sql "SELECT 1"') == "SELECT 1"
+    assert unwrap_sql("ls -l") is None
