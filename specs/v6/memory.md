@@ -109,6 +109,7 @@ format_for_prompt(hits, budget_chars: int = 1600) -> str
 - **ME-23** 과목 `_state/glossary.json`에 `{ 용어: { meaning, asked, first, last } }`를 둔다. 용어 키는 앞뒤 공백을 지우고 ASCII 글자는 소문자로 맞춘다. 쓰기는 `atomic.write`로 한다.
 - **ME-24** `lookup(term)`이 있으면 `asked`를 1 올리고 그대로 돌려준다(AI 호출 없음, `cached = true`). 없으면 server가 `term` 역할로 뜻을 받아 `store(term, meaning)`로 넣는다.
 - **ME-25** `recent(n=20)`은 `last` 내림차순 용어 목록이다. 프롬프트 상태 요약(CO-17 7번)에 들어간다.
+- **ME-26** `recent_meanings(n=20)`은 같은 순서의 (용어, 뜻) 목록이다. verdict, hint, reveal, arrive, why 역할의 상태 요약에 "이미 읽은 뜻, 같은 말과 비유를 다시 쓸 것"으로 넣는다(뜻은 80자까지). 같은 용어가 턴마다 다른 비유(통로, 출입구, 문)로 설명되던 것을 막는다(사용자 요청 2026-11-27).
 - **ME-10 보강**: 카드 `missing`에는 판정의 `look`을 쓴다(`note`가 `good`, `look`으로 나뉜 뒤, IF-13a).
 
 ## 5b. 과목 확장 (SoT §9, 2026-11-27)

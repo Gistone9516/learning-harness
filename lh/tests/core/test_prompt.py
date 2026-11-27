@@ -137,6 +137,15 @@ def test_CO_17_item7_glossary_recent_in_state_summary():
     assert "Terms the learner asked about: none" in build(AiRole.UNIT, st, _ctx())
 
 
+def test_ME_26_known_meanings_go_to_writing_roles_only():
+    st = state_in(Phase.UNIT_EXPLAIN)
+    ctx = _ctx(glossary_meanings=(("인터페이스", "네트워크로 나가는 문"),))
+    for role in (AiRole.VERDICT, AiRole.ARRIVE, AiRole.HINT):
+        assert "인터페이스 = 네트워크로 나가는 문" in build(role, st, ctx)
+    assert "reuse the same words and analogy" not in build(AiRole.UNIT, state_in(Phase.UNIT_RUN), ctx)
+    assert "reuse the same words and analogy" not in build(AiRole.VERDICT, st, _ctx())
+
+
 def test_CO_17_item8_term_and_context_tags():
     st = state_in(Phase.UNIT_RUN)
     out = build(AiRole.TERM, st, _ctx(term_text="kernel", term_context="Linux 6.1 kernel"))

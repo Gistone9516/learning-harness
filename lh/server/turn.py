@@ -629,6 +629,7 @@ class Engine:
             reference=reference,
             dispute_text=dispute,
             glossary_recent=await self._glossary_recent(sub),
+            glossary_meanings=await self._glossary_meanings(sub),
             arrive_runs=arrive_runs,
             learner_texts=learner_texts,
             verified_keys=_verified_keys(cards),
@@ -644,6 +645,17 @@ class Engine:
             return tuple(await asyncio.to_thread(sub.glossary.recent, GLOSSARY_RECENT_N))
         except Exception:
             log.warning("용어집을 읽지 못해 없이 진행", exc_info=True)
+            return ()
+
+    @staticmethod
+    async def _glossary_meanings(sub: SubjectRuntime) -> tuple[tuple[str, str], ...]:
+        """ME-26 이미 보여 준 용어 뜻. 읽지 못해도 턴은 간다."""
+        if sub.glossary is None:
+            return ()
+        try:
+            return tuple(await asyncio.to_thread(sub.glossary.recent_meanings, GLOSSARY_RECENT_N))
+        except Exception:
+            log.warning("용어 뜻을 읽지 못해 없이 진행", exc_info=True)
             return ()
 
     # ---------------------------------------------------------------- 용어 뜻 (SV-17)

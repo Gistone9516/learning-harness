@@ -96,6 +96,11 @@ _INSTRUCTION: dict[str, str] = {
 }
 
 
+# ME-26 이미 보여 준 용어 뜻을 싣는 역할과 한 뜻의 최대 글자 수
+_MEANING_ROLES = frozenset({AiRole.VERDICT, AiRole.HINT, AiRole.REVEAL, AiRole.ARRIVE, AiRole.WHY})
+MEANING_CHARS = 80
+
+
 @dataclass(frozen=True)
 class PromptCtx:
     cfg: SubjectConfig
@@ -111,6 +116,8 @@ class PromptCtx:
     retry_reason: Optional[str] = None
     # ME-25 학습자가 뜻을 물어본 용어, 최근 순
     glossary_recent: tuple[str, ...] = ()
+    # ME-26 이미 보여 준 용어 뜻. 같은 용어를 다른 비유로 설명하지 않게 한다
+    glossary_meanings: tuple[tuple[str, str], ...] = ()
     # term 역할 입력 (CO-17 8번)
     term_text: Optional[str] = None
     term_context: Optional[str] = None
@@ -192,6 +199,12 @@ def _state_summary(role: AiRole, state: CycleState, ctx: PromptCtx) -> str:
         "Terms the learner asked about: "
         + (", ".join(ctx.glossary_recent[:GLOSSARY_RECENT_N]) if ctx.glossary_recent else "none")
     )
+    if ctx.glossary_meanings and role in _MEANING_ROLES:
+        # ME-26 학습자가 이미 읽은 뜻과 같은 말, 같은 비유를 쓰게 한다(2026-11-27, 인터페이스가 통로, 출입구, 문으로 바뀌었음)
+        lines.append(
+            "Term meanings the learner has already read; when one of these terms appears, reuse the same words and analogy: "
+            + "; ".join(f"{k} = {m[:MEANING_CHARS]}" for k, m in ctx.glossary_meanings[:GLOSSARY_RECENT_N])
+        )
     topic = _topic_text(state, ctx)
     if topic is not None and role in (AiRole.UNIT, AiRole.GOAL):
         # CO-27 오늘 수업이 있으면 그 안에서 고르고 영역 순서는 건너뛰어도 된다.

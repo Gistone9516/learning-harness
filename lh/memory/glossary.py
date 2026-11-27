@@ -70,6 +70,14 @@ class Glossary:
                 data[key] = {"meaning": meaning, "asked": 1, "first": now, "last": now}
             self._save(data)
 
+    def recent_meanings(self, n: int = 20) -> list[tuple[str, str]]:
+        """ME-26 최근에 보여 준 용어와 그 뜻. 다른 역할이 같은 말과 비유를 다시 쓰게 넘긴다."""
+        with self._lock:
+            data = self._load()
+        items = [(str(v.get("last", "")), k, str(v["meaning"])) for k, v in data.items() if isinstance(v, dict) and "meaning" in v]
+        items.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        return [(k, m) for _, k, m in items[:n]]
+
     def recent(self, n: int = 20) -> list[str]:
         """ME-25 last 내림차순 용어 키 목록."""
         with self._lock:

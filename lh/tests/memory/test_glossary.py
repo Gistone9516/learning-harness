@@ -54,6 +54,15 @@ def test_ME_25_recent_orders_by_last_descending_and_limits(tmp_path: Path) -> No
     assert g.recent(2) == ["a", "c"]
 
 
+def test_ME_26_recent_meanings_keeps_first_meaning_newest_first(tmp_path: Path) -> None:
+    g = Glossary(tmp_path / "glossary.json", Clock())
+    g.store("인터페이스", "네트워크로 나가는 문")
+    g.store("포트", "문 안의 방 번호")
+    g.store("인터페이스", "통로")  # 이미 있는 뜻은 바뀌지 않는다
+    assert g.recent_meanings() == [("인터페이스", "네트워크로 나가는 문"), ("포트", "문 안의 방 번호")]
+    assert g.recent_meanings(1) == [("인터페이스", "네트워크로 나가는 문")]
+
+
 def test_ME_23_broken_file_reads_as_empty(tmp_path: Path) -> None:
     p = tmp_path / "glossary.json"
     p.write_text("{broken", encoding="utf-8")
