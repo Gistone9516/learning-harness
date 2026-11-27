@@ -2,10 +2,12 @@
 // visualViewport 높이를 --vvh로, 키보드가 올라오면 :root에 data-keyboard="up"을 단다.
 // 키보드 판정 규칙은 keyboard.ts에 있고 여기서는 이벤트를 걸어 값을 적용할 뿐이다.
 
-import { isKeyboardUp } from "../keyboard";
+import { inputMode, isKeyboardUp, isWide, type InputTarget } from "../keyboard";
 
 export interface ViewportInfo {
   keyboardUp: boolean;
+  /** WB-4a 입력 모드. 키보드가 올라온 휴대폰에서만 값이 있다 */
+  input: InputTarget;
   visibleHeight: number;
   windowHeight: number;
 }
@@ -14,6 +16,7 @@ export function bindViewport(root: HTMLElement, onChange: (v: ViewportInfo) => v
   const vv = window.visualViewport;
   const docEl = document.documentElement;
   let focused = false;
+  let target: InputTarget = null;
   let frame = 0;
   let last = "";
 
@@ -26,10 +29,13 @@ export function bindViewport(root: HTMLElement, onChange: (v: ViewportInfo) => v
     root.style.setProperty("--vv-top", `${vv ? vv.offsetTop : 0}px`);
     if (keyboardUp) docEl.dataset.keyboard = "up";
     else delete docEl.dataset.keyboard;
-    const key = `${keyboardUp}:${visibleHeight}:${windowHeight}`;
+    const input = inputMode({ keyboardUp, wide: isWide(window.innerWidth), target });
+    if (input) docEl.dataset.input = input;
+    else delete docEl.dataset.input;
+    const key = `${keyboardUp}:${input}:${visibleHeight}:${windowHeight}`;
     if (key !== last) {
       last = key;
-      onChange({ keyboardUp, visibleHeight, windowHeight });
+      onChange({ keyboardUp, input, visibleHeight, windowHeight });
     }
   };
   const schedule = (): void => {
@@ -38,10 +44,13 @@ export function bindViewport(root: HTMLElement, onChange: (v: ViewportInfo) => v
   const onFocusIn = (e: FocusEvent): void => {
     const t = e.target as HTMLElement | null;
     focused = !!t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT");
+    // xterm은 숨은 textarea로 입력을 받으므로 터미널 안의 초점도 여기로 온다
+    target = !focused || !t ? null : t.closest(".cy-term") ? "term" : t.closest(".cy-sheet") ? "sheet" : null;
     schedule();
   };
   const onFocusOut = (): void => {
     focused = false;
+    target = null;
     schedule();
   };
 
@@ -60,5 +69,6 @@ export function bindViewport(root: HTMLElement, onChange: (v: ViewportInfo) => v
     document.removeEventListener("focusout", onFocusOut);
     if (frame) cancelAnimationFrame(frame);
     delete docEl.dataset.keyboard;
+    delete docEl.dataset.input;
   };
 }

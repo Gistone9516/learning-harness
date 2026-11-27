@@ -24,6 +24,12 @@ button { cursor: pointer; }
   box-sizing: border-box; overflow: hidden; background: var(--lh-bg);
 }
 :root[data-keyboard="up"] .cy-frame { position: fixed; left: 0; right: 0; top: var(--vv-top, 0); padding-bottom: 0; }
+/* WB-4a 입력 모드. 키보드가 올라오면 지금 치는 칸 하나만 남긴다(data-input은 휴대폰에서만 붙는다) */
+:root[data-input="term"] .cy-header,
+:root[data-input="term"] .cy-sheet,
+:root[data-input="sheet"] .cy-dots,
+:root[data-input="sheet"] .cy-body { display: none; }
+:root[data-input="sheet"] .cy-sheet { flex: 1; height: auto; min-height: 0; border-radius: 0; box-shadow: none; }
 
 .cy-header { flex: none; padding: var(--lh-s2) var(--lh-s4) var(--lh-s3); background: var(--lh-surface); border-bottom: 1px solid var(--lh-line); position: relative; }
 .cy-dots { display: flex; gap: var(--lh-s2); align-items: center; padding-bottom: var(--lh-s2); }
@@ -44,6 +50,8 @@ button { cursor: pointer; }
 .cy-band-btn { border: 1px solid var(--lh-amber-line); border-radius: var(--lh-r-xs); background: transparent; padding: var(--lh-s1) var(--lh-s3); color: inherit; }
 .cy-termwrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .cy-term { flex: 1; min-height: 0; background: var(--lh-code-bg); padding: var(--lh-s2); overflow: hidden; }
+/* WB-4b 터미널은 세로 터치 이동만 받고, 끝에 닿아도 화면 전체를 끌고 가지 않는다 */
+.cy-term .xterm-viewport { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 
 .cy-keys { flex: none; display: flex; gap: var(--lh-s1); padding: var(--lh-s1) var(--lh-s2); background: var(--lh-surface-sunk); border-top: 1px solid var(--lh-line); overflow-x: auto; }
 .cy-key { flex: 1 0 auto; min-width: 34px; padding: var(--lh-s2); border: 1px solid var(--lh-line-strong); border-radius: var(--lh-r-xs); background: var(--lh-surface); font-size: 13px; }

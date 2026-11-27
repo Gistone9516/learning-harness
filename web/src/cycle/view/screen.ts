@@ -100,7 +100,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
 
   // 시트 접힘과 펼침(WB-4)
   let open = false;
-  let vp: ViewportInfo = { keyboardUp: false, visibleHeight: window.innerHeight, windowHeight: window.innerHeight };
+  let vp: ViewportInfo = { keyboardUp: false, input: null, visibleHeight: window.innerHeight, windowHeight: window.innerHeight };
   let prev: CycleState | null = null;
 
   const layout = (): void => {
@@ -109,9 +109,10 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     const h = sheetHeightPx({ open, keyboardUp: vp.keyboardUp, windowHeight: vp.windowHeight, visibleHeight: vp.visibleHeight });
     frame.style.setProperty("--sheet-h", wide ? "auto" : `${h}px`);
     sheet.root.classList.toggle("is-open", open || wide);
-    keyBar.root.hidden = !(vp.keyboardUp && !wide);
-    // 터미널은 남은 높이를 쓰므로 레이아웃이 자리를 잡은 뒤 크기를 맞춘다
-    requestAnimationFrame(() => term.fit());
+    // WB-4a 보조 키는 터미널에 칠 때만 보인다
+    keyBar.root.hidden = !(vp.keyboardUp && !wide && vp.input !== "sheet");
+    // 터미널은 남은 높이를 쓰므로 레이아웃이 자리를 잡은 뒤 크기를 맞춘다. 시트 입력 중에는 터미널이 숨어 있어 맞추지 않는다
+    if (vp.input !== "sheet") requestAnimationFrame(() => term.fit());
   };
 
   const setOpen = (ev: Parameters<typeof nextOpen>[1]): void => {

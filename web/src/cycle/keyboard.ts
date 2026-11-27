@@ -8,6 +8,13 @@ export function isKeyboardUp(i: { focused: boolean; viewportHeight: number; wind
   return i.focused && i.viewportHeight < i.windowHeight * KEYBOARD_RATIO;
 }
 
+export type InputTarget = "term" | "sheet" | null;
+
+/** WB-4a 초점이 간 칸이 터미널인지 시트인지. 키보드가 없으면 입력 모드가 아니다 */
+export function inputMode(i: { keyboardUp: boolean; wide: boolean; target: InputTarget }): InputTarget {
+  return i.keyboardUp && !i.wide ? i.target : null;
+}
+
 /** 접힘 단계의 시트 높이(손잡이와 한 줄), px */
 export const SHEET_COLLAPSED_PX = 72;
 export const SHEET_RATIO_NO_KEYBOARD = 0.4;

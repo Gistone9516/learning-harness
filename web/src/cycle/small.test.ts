@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createApi, parseStateBody } from "./api";
 import { BUBBLE_MS, dots, isSubmitKey, NOTE_MS, taskLine, vmBand } from "./chrome-model";
 import { createDraftStore } from "./draft";
-import { isKeyboardUp, isWide, sheetHeightPx, SHEET_COLLAPSED_PX } from "./keyboard";
+import { inputMode, isKeyboardUp, isWide, sheetHeightPx, SHEET_COLLAPSED_PX } from "./keyboard";
 import { applyCtrl, createKeyPad, KEY_ROW } from "./keypad";
 import { createSession, orderSubjects, pickSubject } from "./session";
 import { nextOpen, verdictArrived } from "./sheet-open";
@@ -132,6 +133,20 @@ describe("WB-3 WB-4 WB-5 높이와 시트", () => {
 
   it("WB-4 펼침 높이: 키보드가 있으면 키보드 위 남은 공간의 60퍼센트", () => {
     expect(sheetHeightPx({ open: true, keyboardUp: true, windowHeight: 800, visibleHeight: 450 })).toBe(270);
+  });
+
+  it("WB-4a 입력 모드는 키보드가 올라온 휴대폰에서만 켜진다", () => {
+    expect(inputMode({ keyboardUp: true, wide: false, target: "term" })).toBe("term");
+    expect(inputMode({ keyboardUp: true, wide: false, target: "sheet" })).toBe("sheet");
+    expect(inputMode({ keyboardUp: false, wide: false, target: "sheet" })).toBe(null);
+    expect(inputMode({ keyboardUp: true, wide: true, target: "term" })).toBe(null);
+  });
+
+  it("WB-4a 입력 모드에서 치지 않는 칸은 숨고, WB-4b 터미널은 세로 터치만 받는다", () => {
+    const css = readFileSync(new URL("./cycle.css", import.meta.url), "utf8");
+    expect(css).toMatch(/:root\[data-input="term"\] \.cy-sheet/);
+    expect(css).toMatch(/:root\[data-input="sheet"\] \.cy-body/);
+    expect(css).toMatch(/\.xterm-viewport \{[^}]*touch-action: pan-y[^}]*overscroll-behavior: contain/);
   });
 
   it("WB-4 접힘은 손잡이와 한 줄 높이", () => {
