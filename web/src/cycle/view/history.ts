@@ -3,7 +3,7 @@
 import { historyRows } from "../history-model";
 import type { Pane } from "../pane-model";
 import { S } from "../strings.ko";
-import type { HistoryReply } from "../types";
+import type { HistoryReply, UnitForm } from "../types";
 import { clear, el } from "./dom";
 
 export interface HistoryPane {
@@ -11,7 +11,7 @@ export interface HistoryPane {
   render(reply: HistoryReply | null, nowMs: number): void;
 }
 
-export function createHistoryPane(opts: { onInsert: (cmd: string) => void }): HistoryPane {
+export function createHistoryPane(opts: { onInsert: (cmd: string, form: UnitForm) => void }): HistoryPane {
   const root = el("div", { class: "cy-history" });
   const expanded = new Set<string>();
   let last: { reply: HistoryReply | null; nowMs: number } = { reply: null, nowMs: 0 };
@@ -46,7 +46,7 @@ export function createHistoryPane(opts: { onInsert: (cmd: string) => void }): Hi
           el("span", { class: "cy-hcount" }, it.countLabel),
           el("span", { class: "cy-hwhen" }, it.when),
         );
-        b.addEventListener("click", () => opts.onInsert(it.cmd));
+        b.addEventListener("click", () => opts.onInsert(it.cmd, r.form));
         root.append(b);
       }
     }

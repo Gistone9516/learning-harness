@@ -51,8 +51,8 @@ describe("WB-40 전환", () => {
 describe("WB-41 기록 칸 목록", () => {
   const reply: HistoryReply = {
     groups: [
-      { key: "ls", count: 3, last: "2026-11-27T11:57:00Z", items: [{ cmd: "ls -l", count: 2, last: "2026-11-27T11:57:00Z" }, { cmd: "ls", count: 1, last: "2026-11-27T10:00:00Z" }] },
-      { key: "SELECT", count: 1, last: "2026-11-25T12:00:00Z", items: [{ cmd: "SELECT 1", count: 1, last: "2026-11-25T12:00:00Z" }] },
+      { key: "ls", form: "cmd", count: 3, last: "2026-11-27T11:57:00Z", items: [{ cmd: "ls -l", count: 2, last: "2026-11-27T11:57:00Z" }, { cmd: "ls", count: 1, last: "2026-11-27T10:00:00Z" }] },
+      { key: "SELECT", form: "sql", count: 1, last: "2026-11-25T12:00:00Z", items: [{ cmd: "SELECT 1", count: 1, last: "2026-11-25T12:00:00Z" }] },
     ],
   };
   it("WB-41 상대 시간", () => {
@@ -81,5 +81,18 @@ describe("WB-41 기록 칸 목록", () => {
   });
   it("WB-41 sql 과목 판별", () => {
     expect(isSqlSubject(null)).toBe(false);
+  });
+});
+
+describe("WB-41 sql 감싸개는 묶음의 form으로", () => {
+  it("WB-41 form이 sql인 묶음만 감싼다", () => {
+    const rows = historyRows(
+      { groups: [{ key: "SELECT", form: "sql", count: 1, last: "2026-11-27T11:57:00Z", items: [{ cmd: "SELECT 1", count: 1, last: "2026-11-27T11:57:00Z" }] }] },
+      new Set(["SELECT"]),
+      NOW,
+    );
+    expect(rows[0].form).toBe("sql");
+    expect(historyInsert(rows[0].items[0].cmd, rows[0].form === "sql")).not.toBe("SELECT 1");
+    expect(historyInsert("ls -l", false)).toBe("ls -l");
   });
 });

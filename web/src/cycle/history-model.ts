@@ -2,7 +2,7 @@
 
 import { sqlWrap } from "./chrome-model";
 import { S } from "./strings.ko";
-import type { CycleState, HistoryReply } from "./types";
+import type { CycleState, HistoryReply, UnitForm } from "./types";
 
 /** 몇 분 전인지 한 줄로. 시각을 읽지 못하면 빈 글자 */
 export function relativeTime(ts: string, nowMs: number): string {
@@ -25,6 +25,8 @@ export interface HistoryItemRow {
 
 export interface HistoryRow {
   key: string;
+  /** 터미널에 넣을 때 sql 감싸개를 씌울지 정한다(IF-38) */
+  form: UnitForm;
   countLabel: string;
   when: string;
   expanded: boolean;
@@ -40,6 +42,7 @@ export function historyRows(reply: HistoryReply | null, expanded: ReadonlySet<st
     const open = expanded.has(g.key);
     return {
       key: g.key,
+      form: g.form,
       countLabel: times(g.count),
       when: relativeTime(g.last, nowMs),
       expanded: open,

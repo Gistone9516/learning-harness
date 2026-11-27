@@ -102,6 +102,7 @@ export interface HistoryItem {
 }
 export interface HistoryGroup {
   key: string;
+  form: UnitForm;
   count: number;
   last: string;
   items: HistoryItem[];

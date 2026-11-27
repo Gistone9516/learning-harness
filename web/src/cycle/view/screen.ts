@@ -17,7 +17,7 @@ import type { DirMapItem } from "../dir-map-model";
 import { fontSizeFor, mountTerminal } from "../../parts/terminal";
 import { el } from "./dom";
 import { createDirMap } from "./dirmap";
-import { historyInsert, isSqlSubject } from "../history-model";
+import { historyInsert } from "../history-model";
 import { paneAfterSwipe, paneOnEvent, swipeLocks, SWIPE_BLOCK_SELECTOR, type Pane } from "../pane-model";
 import type { HistoryReply } from "../types";
 import { createHistoryPane, createPaneBar } from "./history";
@@ -92,7 +92,8 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   let pane: Pane = "learn";
   let hist: HistoryReply | null = null;
   let histSeq = 0;
-  const histPane = createHistoryPane({ onInsert: (cmd) => term.insert(historyInsert(cmd, isSqlSubject(store.get().state))) });
+  // 묶음의 form으로 sql 감싸개를 정한다(IF-38). 화면에서 추측하지 않는다.
+  const histPane = createHistoryPane({ onInsert: (cmd, form) => term.insert(historyInsert(cmd, form === "sql")) });
   const paneBar = createPaneBar((p) => setPane(p));
   sheet.handle.after(paneBar.dots, paneBar.segment);
   sheet.root.append(histPane.root);
