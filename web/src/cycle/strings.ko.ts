@@ -79,6 +79,8 @@ export const S = {
   menuDispute: "이의 제기",
   menuResetVm: "VM 되돌리기",
   menuTopic: "오늘 수업",
+  menuToSandbox: "샌드박스로",
+  menuToPractice: "연습으로",
   resetConfirm: "실습 VM을 처음 상태로 되돌릴까?",
   resetConfirmYes: "되돌리기",
 

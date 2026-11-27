@@ -19,6 +19,7 @@ import type { CycleState } from "../types";
 import { splitTerms } from "../term-model";
 import { arrivalKey, hasDetails, keepExpanded } from "../arrival-model";
 import { lsInsert } from "../chrome-model";
+import { otherModeUrl } from "../route-model";
 import { clear, el } from "./dom";
 import { appendTermText, type TermBubble } from "./term-bubble";
 
@@ -129,6 +130,12 @@ export function createSheet(ctrl: Controller, bubble: TermBubble, opts: SheetOpt
       // 확인을 한 번 받는다(WB-20)
       resetAsk = true;
       if (cur) render(cur);
+      return;
+    }
+    if (id === "switch_mode") {
+      // WB-28a 다른 모드는 다른 상태라서 주소를 바꿔 새로 연다
+      const to = otherModeUrl(location.pathname);
+      if (to) location.assign(to);
       return;
     }
     menu.hidden = true;

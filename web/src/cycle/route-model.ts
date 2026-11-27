@@ -20,6 +20,13 @@ export const subjectPath = (it: SubjectItem): string => it.path ?? it.id;
 
 export const routeUrl = (it: SubjectItem, mode: Mode): string => `/${subjectPath(it)}/${mode}`;
 
+/** WB-28a 지금 주소의 다른 모드 주소. 과목 주소가 아니면 null */
+export function otherModeUrl(pathname: string): string | null {
+  const r = parseRoute(pathname);
+  if (!r) return null;
+  return `/${r.path}/${r.mode === "practice" ? "sandbox" : "practice"}`;
+}
+
 export type Resolved =
   | { kind: "open"; item: SubjectItem; mode: Mode }
   /** 주소 형식은 맞지만 목록에 없는 path */

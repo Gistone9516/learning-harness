@@ -143,30 +143,30 @@ describe("WB-8 이의 모드와 더보기 메뉴", () => {
 
   it("WB-8 메뉴: 실행 단계에서는 힌트와 VM 되돌리기만", () => {
     const ids = menuItems(makeState({ phase: "unit_run" })).map((i) => i.id);
-    expect(ids).toEqual(["hint", "reset_vm"]);
+    expect(ids).toEqual(["hint", "switch_mode", "reset_vm"]);
   });
 
   it("WB-8 메뉴: 판정이 있고 이의를 안 썼으면 이의 항목이 있다", () => {
-    expect(menuItems(judged()).map((i) => i.id)).toEqual(["hint", "dispute", "reset_vm"]);
+    expect(menuItems(judged()).map((i) => i.id)).toEqual(["hint", "dispute", "switch_mode", "reset_vm"]);
   });
 
   it("WB-8 메뉴: 이의를 이미 썼으면 이의 항목이 없다", () => {
-    expect(menuItems(judged({ disputed: true })).map((i) => i.id)).toEqual(["hint", "reset_vm"]);
+    expect(menuItems(judged({ disputed: true })).map((i) => i.id)).toEqual(["hint", "switch_mode", "reset_vm"]);
   });
 
   it("WB-8 메뉴: hint_rung이 3이면 힌트 항목이 없다", () => {
     // CO-4a 정답 공개 뒤에는 이의도 없다
-    expect(menuItems(judged({ hint_rung: 3 })).map((i) => i.id)).toEqual(["reset_vm"]);
+    expect(menuItems(judged({ hint_rung: 3 })).map((i) => i.id)).toEqual(["switch_mode", "reset_vm"]);
   });
 
   it("WB-8 메뉴: 판정이 없으면 이의 항목이 없다", () => {
-    expect(menuItems(makeState({ phase: "why_answer" })).map((i) => i.id)).toEqual(["hint", "reset_vm"]);
+    expect(menuItems(makeState({ phase: "why_answer" })).map((i) => i.id)).toEqual(["hint", "switch_mode", "reset_vm"]);
   });
 
   it.each(["idle", "warmup_predict", "final_run", "track_done"] as const)(
     "WB-8 메뉴: %s에서는 VM 되돌리기만",
     (phase) => {
-      expect(menuItems(makeState({ phase })).map((i) => i.id)).toEqual(["reset_vm"]);
+      expect(menuItems(makeState({ phase })).map((i) => i.id)).toEqual(["switch_mode", "reset_vm"]);
     },
   );
 

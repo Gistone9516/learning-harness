@@ -257,7 +257,7 @@ export function deriveSheet(s: CycleState, ui: SheetUi, input = ""): SheetModel 
 
 // 더보기 메뉴(WB-8)
 
-export type MenuItemId = "hint" | "dispute" | "topic" | "reset_vm";
+export type MenuItemId = "hint" | "dispute" | "topic" | "switch_mode" | "reset_vm";
 
 export interface MenuItem {
   id: MenuItemId;
@@ -266,14 +266,16 @@ export interface MenuItem {
 
 /**
  * 지금 허용되는 행동만 돌려준다. VM 되돌리기는 일반 모드에서 언제나 있다.
- * 오늘 수업(WB-34)은 withTopic일 때만 더한다. 샌드박스에는 메뉴 항목이 없고 VM 되돌리기는 시트 위쪽 작은 버튼이다(WB-35).
+ * 오늘 수업(WB-34)은 withTopic일 때만 더한다. 샌드박스의 VM 되돌리기는 시트 위쪽 작은 버튼이다(WB-35).
+ * WB-28a 두 모드를 오가는 항목은 언제나 있다. 과목이 하나면 목록을 건너뛰어 다른 모드로 갈 길이 이것뿐이다.
  */
 export function menuItems(s: CycleState, withTopic = false): MenuItem[] {
-  if (isSandbox(s)) return [];
+  if (isSandbox(s)) return [{ id: "switch_mode", label: S.menuToPractice }];
   const items: MenuItem[] = [];
   if (canHint(s)) items.push({ id: "hint", label: nextHintIsReveal(s) ? S.menuReveal : S.menuHint });
   if (canDispute(s)) items.push({ id: "dispute", label: S.menuDispute });
   if (withTopic) items.push({ id: "topic", label: S.menuTopic });
+  items.push({ id: "switch_mode", label: S.menuToSandbox });
   items.push({ id: "reset_vm", label: S.menuResetVm });
   return items;
 }

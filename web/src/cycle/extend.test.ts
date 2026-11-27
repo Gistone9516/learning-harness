@@ -9,7 +9,7 @@ import { insertText, lsInsert, starsLine, taskLine } from "./chrome-model";
 import { createController } from "./controller";
 import { createDraftStore } from "./draft";
 import { labelFor, mapRows } from "./dir-map-model";
-import { parseRoute, resolveRoute, routeUrl, subjectPath } from "./route-model";
+import { otherModeUrl, parseRoute, resolveRoute, routeUrl, subjectPath } from "./route-model";
 import { allowsTopic, blockedForNoRun, deriveSheet, menuItems, type SheetUi } from "./sheet-model";
 import { createSocket } from "./socket";
 import { createStore } from "./store";
@@ -191,8 +191,8 @@ describe("WB-33 예측 화면", () => {
 describe("WB-34 오늘 수업", () => {
   it("일반 모드의 더보기에 오늘 수업이 있고 샌드박스에는 없다", () => {
     const ids = menuItems(makeState(), allowsTopic(makeState())).map((i) => i.id);
-    expect(ids).toEqual(["hint", "topic", "reset_vm"]);
-    expect(menuItems(makeState({ phase: "sandbox", challenge: null }), true)).toEqual([]);
+    expect(ids).toEqual(["hint", "topic", "switch_mode", "reset_vm"]);
+    expect(menuItems(makeState({ phase: "sandbox", challenge: null }), true).map((i) => i.id)).toEqual(["switch_mode"]);
   });
 
   it("topic 모드는 입력 칸 제목과 주 버튼을 바꾼다", () => {
@@ -286,8 +286,14 @@ describe("WB-35 샌드박스 화면", () => {
     expect(deriveSheet(sbx({ busy: true }), ui, "").primary?.locked).toBe(true);
   });
 
-  it("더보기 항목이 없다(VM 되돌리기는 시트 위쪽 작은 버튼)", () => {
-    expect(menuItems(sbx(), true)).toEqual([]);
+  it("더보기에는 연습으로 가는 항목만 있다(VM 되돌리기는 시트 위쪽 작은 버튼)", () => {
+    expect(menuItems(sbx(), true).map((i) => i.id)).toEqual(["switch_mode"]);
+  });
+
+  it("WB-28a 다른 모드 주소", () => {
+    expect(otherModeUrl("/linux/practice")).toBe("/linux/sandbox");
+    expect(otherModeUrl("/db-python/sandbox")).toBe("/db-python/practice");
+    expect(otherModeUrl("/cycle.html")).toBe(null);
   });
 
   it("실행 기록이 없으면 review도 서버까지 가지 않는다", () => {
@@ -318,6 +324,8 @@ describe("WB-36 단위 넣기", () => {
   it("sql 단위는 sql \"...\"로 감싸고 안쪽 큰따옴표는 \\\"로 바꾼다", () => {
     expect(insertText(unit({ form: "sql", text: "SELECT 1" }))).toBe('sql "SELECT 1"');
     expect(insertText(unit({ form: "sql", text: 'SELECT "a" FROM t' }))).toBe('sql "SELECT \\"a\\" FROM t"');
+    // bash가 큰따옴표 안에서 푸는 $, `, \도 막는다
+    expect(insertText(unit({ form: "sql", text: "SELECT '$x' `y` \\n" }))).toBe("sql \"SELECT '\\$x' \\`y\\` \\\\n\"");
   });
 
   it("path 단위는 경로만, cmd와 script와 형식 없음은 글자 그대로", () => {

@@ -38,9 +38,12 @@ export function taskLine(c: Challenge | null, phase?: Phase): TaskLine | null {
   return { text: c.text, tappable: c.kind === "unit" || c.kind === "warmup" };
 }
 
-/** WB-36 과제 줄을 탭했을 때 터미널에 넣을 글자. sql은 sql "..."로 감싸고(VM-17) 안쪽 큰따옴표는 \"로 바꾼다. 나머지는 글자 그대로다 */
+/**
+ * WB-36 과제 줄을 탭했을 때 터미널에 넣을 글자. sql은 sql "..."로 감싸고(VM-17) 나머지는 글자 그대로다.
+ * 큰따옴표 안에서도 bash가 \, $, `, "를 풀어 버리므로 넷 모두 앞에 \를 붙인다.
+ */
 export function insertText(c: Challenge): string {
-  if (c.form === "sql") return `sql "${c.text.replace(/"/g, '\\"')}"`;
+  if (c.form === "sql") return `sql "${c.text.replace(/[\\$`"]/g, (m) => "\\" + m)}"`;
   return c.text;
 }
 
