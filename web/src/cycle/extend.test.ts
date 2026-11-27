@@ -94,9 +94,9 @@ describe("WB-28 경로로 들어오기", () => {
     expect(urls).toEqual(["/api/s/s1/state"]);
   });
 
-  it("vite base는 절대 경로 /다(중첩 경로에서 에셋이 열려야 함)", () => {
+  it("vite base는 cycle 묶음만 절대 경로 /이고 v5 묶음은 상대 경로다(중첩 경로 에셋, /study 게이트웨이)", () => {
     const cfg = readFileSync(new URL("../../vite.config.ts", import.meta.url), "utf8");
-    expect(cfg).toContain('base: "/"');
+    expect(cfg).toContain('base: cycle ? "/" : "./"');
   });
 });
 

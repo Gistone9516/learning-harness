@@ -40,6 +40,15 @@ button { cursor: pointer; }
 :root:fullscreen .cy-frame { padding-top: max(env(safe-area-inset-top), 28px); }
 .cy-tail { display: none; flex: none; margin: 0; padding: var(--lh-s2) var(--lh-s3); border-radius: var(--lh-r-xs); background: var(--lh-code-bg); color: var(--lh-code-ink); font-family: var(--lh-font-mono); font-size: 12px; line-height: 1.4; white-space: pre-wrap; word-break: break-all; }
 :root[data-input="sheet"] .cy-tail:not(:empty) { display: block; }
+/* WB-37 SQL 결과 표. 열이 많으면 표만 옆으로 밀린다. 굵은 글씨를 쓰지 않는다(WB-22) */
+.cy-sqltab { display: block; }
+.cy-sqltab-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cy-sqltab table { border-collapse: collapse; font-family: var(--lh-font-mono); font-size: 12px; line-height: 1.4; }
+.cy-sqltab th, .cy-sqltab td { padding: 3px 8px; border-bottom: 1px solid var(--lh-code-border); text-align: left; white-space: nowrap; }
+.cy-sqltab th { font-weight: 400; }
+.cy-sqltab th { opacity: 0.6; }
+.cy-sqltab td.is-null { opacity: 0.5; font-style: italic; }
+.cy-sqltab-note { margin: 0 0 4px; white-space: pre-wrap; font-family: var(--lh-font-mono); font-size: 12px; opacity: 0.7; }
 :root[data-input="sheet"] .cy-sheet { flex: 1; height: auto; min-height: 0; border-radius: 0; box-shadow: none; }
 
 .cy-header { flex: none; padding: var(--lh-s2) var(--lh-s4) var(--lh-s3); background: var(--lh-surface); border-bottom: 1px solid var(--lh-line); position: relative; }

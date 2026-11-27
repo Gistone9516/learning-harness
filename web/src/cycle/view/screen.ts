@@ -23,6 +23,8 @@ import { createNotice } from "./notice";
 import { ANCHOR_ATTR, createTermBubble } from "./term-bubble";
 import { createSheet } from "./sheet";
 import { bindViewport, type ViewportInfo } from "./viewport";
+import { parseSqlTable, previewTable } from "../sql-table-model";
+import { tableEl } from "./sql-table";
 
 export interface ScreenDeps {
   subject: string;
@@ -64,7 +66,7 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
   const keyBar = createKeyBar(pad, (d) => socket.send({ t: "in", d }));
   const body = el("div", { class: "cy-body" }, notice.root, termWrap);
   // WB-4a 시트에 설명을 쓰는 동안 터미널이 숨으므로 출력 끝 몇 줄을 시트 위쪽에 고정해 보여 준다
-  const tail = el("pre", { class: "cy-tail" });
+  const tail = el("div", { class: "cy-tail" });
   sheet.root.insertBefore(tail, sheet.root.children[1] ?? null);
   // WB-4d 전체 화면. 휴대폰 브라우저의 주소 표시줄과 아래 바를 걷어 낸다. 지원하지 않는 브라우저에서는 숨긴다
   const fsBtn = el("button", { class: "cy-fs", type: "button", "aria-label": S.fullscreenOn, hidden: !document.fullscreenEnabled }, "⛶");
@@ -163,8 +165,16 @@ export function mountScreen(root: HTMLElement, deps: ScreenDeps): () => void {
     // 끄는 동안과 시트를 얹은 동안에는 터미널 크기를 그대로 둔다(줄이 계속 흔들리지 않게). 손을 떼면 한 번 맞춘다
     if (dragging || over) return;
     if (vp.input !== "sheet") requestAnimationFrame(() => term.fit());
-    else tail.textContent = term.tailLines(TAIL_LINES).join("\n");
+    else renderTail();
   };
+
+  // WB-4a 출력 끝 보기. 마지막 실행이 SQL 표면 앞 몇 행을 표로, 아니면 터미널 끝 몇 줄을 글자로 둔다(WB-37)
+  function renderTail(): void {
+    const runs = store.get().state?.runs ?? [];
+    const t = runs.length > 0 ? parseSqlTable(runs[runs.length - 1].output) : null;
+    if (t) tail.replaceChildren(tableEl(previewTable(t, false).table));
+    else tail.textContent = term.tailLines(TAIL_LINES).join("\n");
+  }
 
   const setOpen = (ev: Parameters<typeof nextOpen>[1]): void => {
     open = nextOpen(open, ev);

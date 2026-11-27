@@ -2,6 +2,7 @@
 // 입출력이 없는 순수 함수만 둔다. 그리는 쪽(view/sheet.ts)은 이 결과를 그대로 그린다.
 
 import { S } from "./strings.ko";
+import { parseSqlTable, previewTable, type SqlTable } from "./sql-table-model";
 import type { Action, Arrival, CycleState, Phase, RunRecord, Verdict } from "./types";
 
 /** 실행 단계: 과제가 제시되었고 판정 전(core.md 2.1) */
@@ -296,19 +297,27 @@ export interface RunView {
   /** 접힌 줄이 더 있는가. 더 보기 글자를 보인다 */
   hasMore: boolean;
   expanded: boolean;
+  /** WB-37 출력이 SQL 결과 표면 표로 보인다. 이때 lines 대신 이것을 그린다 */
+  table: SqlTable | null;
 }
 
-/** 최근 기록이 위에 온다. 기록마다 명령 한 줄과 출력 앞 5줄, 더 긴 출력은 더 보기로 접는다 */
+/** 최근 기록이 위에 온다. 기록마다 명령 한 줄과 출력 앞 5줄(표면 앞 5행), 더 긴 출력은 더 보기로 접는다 */
 export function runsView(runs: RunRecord[], expanded: ReadonlySet<string>): RunView[] {
   return [...runs].reverse().map((r) => {
     const all = r.output.length > 0 ? r.output.split("\n") : [];
     const open = expanded.has(r.id);
+    const parsed = parseSqlTable(r.output);
+    if (parsed) {
+      const p = previewTable(parsed, open);
+      return { id: r.id, cmd: r.cmd, lines: all, hasMore: p.hasMore, expanded: open, table: p.table };
+    }
     return {
       id: r.id,
       cmd: r.cmd,
       lines: open ? all : all.slice(0, RUN_PREVIEW_LINES),
       hasMore: all.length > RUN_PREVIEW_LINES,
       expanded: open,
+      table: null,
     };
   });
 }

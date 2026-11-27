@@ -20,6 +20,8 @@ import { splitTerms } from "../term-model";
 import { arrivalKey, hasDetails, keepExpanded } from "../arrival-model";
 import { lsInsert } from "../chrome-model";
 import { otherModeUrl } from "../route-model";
+import { parseSqlTable, previewTable } from "../sql-table-model";
+import { tableEl } from "./sql-table";
 import { clear, el } from "./dom";
 import { appendTermText, type TermBubble } from "./term-bubble";
 
@@ -238,7 +240,8 @@ export function createSheet(ctrl: Controller, bubble: TermBubble, opts: SheetOpt
     clear(runsList);
     if (runsList.hidden) return;
     for (const r of runsView(s.runs, expandedRuns)) {
-      const out = el("pre", { class: "cy-run-out" }, r.lines.join("\n"));
+      // WB-37 SQL 결과는 표로 그린다
+      const out = r.table ? tableEl(r.table) : el("pre", { class: "cy-run-out" }, r.lines.join("\n"));
       const box = el("div", { class: "cy-run" }, el("code", { class: "cy-run-cmd" }, r.cmd), out);
       if (r.hasMore) {
         const more = el("button", { class: "cy-more-link", type: "button" }, r.expanded ? S.runLess : S.runMore);
@@ -305,8 +308,11 @@ export function createSheet(ctrl: Controller, bubble: TermBubble, opts: SheetOpt
         el("div", { class: "cy-cmp-h" }, S.comparePrediction),
         el("pre", { class: "cy-cmp-b" }, c.prediction),
         el("div", { class: "cy-cmp-h" }, S.compareResult),
-        el("pre", { class: "cy-cmp-b" }, c.resultLines.length > 0 ? c.resultLines.join("\n") : S.compareNoRun),
       );
+      // WB-37 실행 결과가 SQL 표면 마지막 실행의 전체 출력으로 표를 그린다
+      const last = s.runs.length > 0 ? parseSqlTable(s.runs[s.runs.length - 1].output) : null;
+      if (last && c.resultLines.length > 0) compare.append(tableEl(previewTable(last, false).table));
+      else compare.append(el("pre", { class: "cy-cmp-b" }, c.resultLines.length > 0 ? c.resultLines.join("\n") : S.compareNoRun));
     }
 
     renderRuns(s, m);
